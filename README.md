@@ -61,6 +61,12 @@ Measured on the live site on 8 Dec 2026 with a brand-new wallet
 A commit costs 0.001 SOL per account after its first 25 (measured); the
 numbers and how they were taken are in [`docs/v2/cost.md`](docs/v2/cost.md).
 
+## Screenshots
+
+| The v2 terminal, priced by the index | The index: every issuer, its weight and what was left out |
+|---|---|
+| ![Equinox v2 terminal on ANTHROPIC-PERP](docs/screenshots/01-terminal.png) | ![Equinox Index dashboard for SpaceX](docs/screenshots/02-index.png) |
+
 ## How CoinGecko API is used
 
 The Equinox Index prices every v2 market. Several issuers sell a token for the
