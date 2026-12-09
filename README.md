@@ -61,6 +61,43 @@ Measured on the live site on 8 Dec 2026 with a brand-new wallet
 A commit costs 0.001 SOL per account after its first 25 (measured); the
 numbers and how they were taken are in [`docs/v2/cost.md`](docs/v2/cost.md).
 
+## How CoinGecko API is used
+
+The Equinox Index prices every v2 market. Several issuers sell a token for the
+same company (OpenAI, Anthropic, SpaceX, Tesla) and they disagree, so one
+issuer's bad print should not move a perp. The index service
+([`services/index`](services/index/README.md)) turns all of them into one
+price.
+
+- One batched `/simple/price` call per poll covers every issuer token in every
+  basket (25 ids), with 24-hour volume and `last_updated_at`.
+- Volume weights a capped median, `last_updated_at` drops stale issuers, and an
+  outlier beyond 3 scaled MAD and 1% is rejected. Below quorum the index is
+  marked degraded and the reporter stops posting.
+- The key stays server-side, travels only in its header and is never logged.
+  Polling defaults keep each plan inside its quota.
+- Chart history is kept in memory for 24 hours at most.
+- Every page and response that shows the data carries "Data by CoinGecko API".
+
+Setup, the maths and the HTTP routes are in
+[`services/index/README.md`](services/index/README.md); copy
+[`services/index/.env.example`](services/index/.env.example) to start.
+
+## How Solana is used
+
+- Two Pinocchio programs on Solana devnet: the original exchange and v2
+  (`programs/equinox-v2`), which holds one USDC vault and one cross-margin
+  account per trader.
+- The order book, margin checks, funding and liquidations run in a MagicBlock
+  Ephemeral Rollup. Deposits are Solana transfers; withdrawals are requested in
+  the rollup and paid on Solana by a post-commit action, capped by the last
+  checkpoint.
+- The keeper posts the index into the rollup's price board. The program caps
+  each move, refuses stale or wide prices, and turns orders reduce-only when
+  the price is old.
+- One-click trading is a session key account on Solana that can place and
+  cancel orders and can never withdraw.
+
 ## At a glance
 
 The rest of this page describes v1, which keeps running unchanged.

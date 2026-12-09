@@ -13,6 +13,7 @@ import { DEFAULT_POLL_S, fetchPrices, planFromEnv } from "./coingecko.ts";
 import { computeCompany, type Company, type Quotes } from "./index.ts";
 import { readSnapshot, type Snapshot } from "./onchain.ts";
 
+const MAX_HISTORY_AGE_S = 86_400;
 export const ATTRIBUTION = { text: "Data by CoinGecko API", url: "https://www.coingecko.com/en/api" };
 
 export type State = {
@@ -123,6 +124,8 @@ export async function poll(state: State, fetchQuotes: (ids: string[]) => Promise
     const points = (state.history[key] ??= []);
     points.push({ t: now, price: v.price, spread: v.spread, asOf: v.asOf, degraded: v.degraded, onchain: v.onchain?.price ?? null });
     if (points.length > state.historySize) points.splice(0, points.length - state.historySize);
+    // CoinGecko's terms allow a cache of at most 24 hours.
+    while (points.length && now - points[0].t > MAX_HISTORY_AGE_S) points.shift();
   }
 }
 

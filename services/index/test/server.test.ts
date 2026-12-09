@@ -76,3 +76,14 @@ test("poll keeps the last prices on a failed fetch and caps the history", async 
   assert.equal(s.history.SPACEX.length, 3);
   assert.ok(s.history.SPACEX.every((p) => p.price! > 139));
 });
+
+test("poll drops history older than 24 hours", async () => {
+  const s = { ...state(), historySize: 100 };
+  s.history.SPACEX = [
+    { t: now - 86_401, price: 1, spread: 0, asOf: now - 86_401, degraded: false, onchain: null },
+    { t: now - 3_600, price: 2, spread: 0, asOf: now - 3_600, degraded: false, onchain: null },
+  ];
+  await poll(s, async () => fresh, "http://127.0.0.1:9");
+  assert.deepEqual(s.history.SPACEX.map((p) => p.price).slice(0, 1), [2]);
+  assert.equal(s.history.SPACEX.length, 2);
+});

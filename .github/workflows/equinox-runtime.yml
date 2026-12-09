@@ -5,6 +5,8 @@ on:
   push:
     paths:
       - "programs/equinox/**"
+      - "programs/equinox-v2/**"
+      - "clients/equinox-v2/**"
       - "toolchain/**"
       - "scripts/install-equinox-toolchain.sh"
       - "scripts/verify-sbf-artifact.py"
@@ -65,3 +67,29 @@ jobs:
           cargo test -p equinox --features runtime-tests --test runtime_deposit
           cargo test -p equinox --features runtime-tests --test runtime_withdraw
           cargo test -p equinox --features runtime-tests --test runtime_funding_liquidation_session
+
+  runtime-v2:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Install the pinned Agave toolchain
+        run: bash scripts/install-equinox-toolchain.sh
+
+      - name: Host tests (unit and MagicBlock encodings)
+        run: cargo test -p equinox-v2
+
+      - name: Build the SBF artifact
+        run: npm run build:equinox-v2
+
+      - name: Runtime harness against the real .so (includes the stale-fixture check)
+        run: cargo test -p equinox-v2 --features runtime-tests
+
+      - name: TypeScript client and keeper against the fixtures
+        run: |
+          npm ci
+          npx vitest run clients/equinox-v2 services/keeper-v2
