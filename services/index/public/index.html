@@ -160,7 +160,7 @@ function plot(points, cursorTime) {
     inspect(prices.reduce((j,p,i) => Math.abs(x(p)-pos)<Math.abs(x(prices[j])-pos) ? i : j,0));
   };
   area.onkeydown = e => {
-    const next = {ArrowRight:index+1,ArrowLeft:index-1,Home:0,End:prices.length-1}[e.key];
+    const next = {ArrowRight:index+1,ArrowUp:index+1,ArrowLeft:index-1,ArrowDown:index-1,Home:0,End:prices.length-1}[e.key];
     if (typeof next === "number") { e.preventDefault(); inspect(next); }
   };
 }

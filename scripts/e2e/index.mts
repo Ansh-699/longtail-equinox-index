@@ -71,6 +71,10 @@ try {
     assert.equal(await chart.getAttribute("aria-valuemax"), "12");
     await chart.press("Home");
     assert.equal(await chart.getAttribute("aria-valuenow"),"0");
+    await chart.press("ArrowUp");
+    assert.equal(await chart.getAttribute("aria-valuenow"),"1");
+    await chart.press("ArrowDown");
+    assert.equal(await chart.getAttribute("aria-valuenow"),"0");
     await chart.press("ArrowRight");
     assert.equal(await chart.getAttribute("aria-valuenow"),"1");
     await page.getByRole("button",{name:"24h",exact:true}).click();
