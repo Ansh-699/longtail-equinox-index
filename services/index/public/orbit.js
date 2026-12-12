@@ -3,7 +3,7 @@
 (() => {
   const canvas = document.querySelector("#orbit");
   const pause = document.querySelector("#motion");
-  const gl = canvas.getContext("webgl2", {alpha:false, antialias:false, depth:false, powerPreference:"low-power"});
+  const gl = canvas.getContext("webgl2", {antialias:false, depth:false, powerPreference:"low-power"});
   if (!gl) return;
   const vertex = `#version 300 es
   void main(){
@@ -152,7 +152,7 @@
     [.15,.67,.63, .84,1.,.8,-.9],
     [.66,.23,.52, 1.,.58,.47,1.1]
   ];
-  let current=palettes[0].slice(), target=palettes[0], count=6;
+  let current=palettes[0].slice(), target=palettes[0], count=0;
   let x=0,y=0,tx=0,ty=0, t=0, previous=0, frame=0, visible=true;
   const reduce=matchMedia("(prefers-reduced-motion: reduce)");
   let paused=reduce.matches;
@@ -174,7 +174,9 @@
     const delta=Math.min(60,elapsed)*.001;
     previous=now;
     if (!paused) t+=delta;
-    if (!paused && scale>.68 && (slowFrames=elapsed>28 ? slowFrames+1 : 0)>14){
+    // During sustained low frame rates, trade pixel density for smoother motion.
+    slowFrames = elapsed>28 ? slowFrames+1 : Math.max(0,slowFrames-1);
+    if (!paused && scale>.6 && slowFrames>=10){
       slowFrames=0; scale*=.82; size();
     }
     const ease=paused?1:1-Math.exp(-delta*5);
@@ -213,9 +215,13 @@
   pause.hidden=false;
   pause.onclick=()=>{ paused=!paused;sync() };
   reduce.addEventListener("change",()=>{paused=reduce.matches;sync()});
-  window.setOrbit=(key,active)=>{
+  // Prices can arrive before the deferred shader has finished loading.
+  const market=document.getElementById("main").dataset;
+  window.setOrbit=()=>{
+    const key=market.key;
     target=palettes[["SPACEX","ANTHROPIC","OPENAI","TSLA"].indexOf(key)]||palettes[0];
-    count=active; request();
+    count=Number(market.quotes)||0; request();
   };
+  window.setOrbit();
   sync();
 })();

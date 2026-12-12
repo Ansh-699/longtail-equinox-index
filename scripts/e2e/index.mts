@@ -122,6 +122,21 @@ try {
     }
     console.log(`PASS offline replay and all four companies at ${width}px`);
   }
+  // A slow GPU asset must never delay the quotes or reset a deep-linked market.
+  const shader = Promise.withResolvers<void>();
+  await page.route("**/orbit.js", async route => {
+    await shader.promise;
+    await route.continue();
+  });
+  try {
+    await page.goto(site + "/sample/?symbol=OPENAI", {waitUntil:"commit"});
+    await page.locator('#main[data-key="OPENAI"][data-quotes]').waitFor();
+    assert.equal(await page.locator("#motion").isVisible(), false);
+  } finally {
+    shader.resolve();
+  }
+  await page.waitForLoadState("load");
+  assert.equal(await page.locator("#headline h1").textContent(), "OpenAI");
   assert.deepEqual(errors, []);
 } finally {
   server.close();

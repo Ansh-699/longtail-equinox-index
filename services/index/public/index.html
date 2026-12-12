@@ -7,6 +7,7 @@
 <title>Equinox Index</title>
 <link rel="preload" href="manrope.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="market.css">
+<script src="orbit.js" defer></script>
 </head>
 <body>
 <header class="top">
@@ -59,7 +60,6 @@
   <p><strong>Combine the prices.</strong> Each basket uses a median weighted by trading volume. A cap limits how much one issuer can influence it. Locked and listed shares are priced separately.</p>
   <p><strong>Test a disruption.</strong> Multiply one price or exclude an issuer to see how the index responds. The replay leaves reported prices and history unchanged.</p>
 </dialog>
-<script src="orbit.js"></script>
 <script>
 const $ = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content; };
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -236,7 +236,7 @@ async function render(id) {
   const arrow='<svg viewBox="0 0 20 20" width="16" fill="none" aria-hidden="true" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><path d="M10 3v14M4 11l6 6 6-6"/></svg>';
   document.documentElement.style.setProperty("--accent",({ANTHROPIC:"#ffb480",OPENAI:"#8bebc7",TSLA:"#fc92ae"})[one.key]||"#98b7ff");
   document.title=one.name+" · Equinox Index";
-  window.setOrbit?.(one.key,valid);
+
   header.replaceChildren($(`
     <div class="kicker"><i class="status-dot ${sample||active||one.lastError?'warn':'ok'}"></i>${sample?(hosted?"Sample replay · invented prices":"Offline demo · invented prices"):active?"Replay · modified quotes":one.lastError?"Price update delayed":"Live index"}<span class="divider"></span>${esc(one.source)}</div>
     <div class="spot"><h1>${esc(one.name)}</h1><span class="symbol">${esc(one.symbol)}</span></div>
@@ -253,6 +253,8 @@ async function render(id) {
     header.animate([{opacity:.4,transform:"translateY(8px)"},{opacity:1,transform:"none"}],{duration:420,easing:"cubic-bezier(.2,.8,.3,1)"});
   main.dataset.view = location.search;
   main.dataset.key=one.key;
+  main.dataset.quotes=valid;
+  window.setOrbit?.();
   main.classList.toggle("change",switched);
   main.replaceChildren($(`
     ${one.lastError ? '<p role="alert" class="warn">The last update failed. Check the age of each source.</p>' : ""}
