@@ -18,6 +18,8 @@ jobs:
       - run: node --test scripts/*.test.mjs
       - run: node --test "test/*.test.ts"
         working-directory: services/index
+      - name: Check v2 order previews in Chrome with fixture accounts
+        run: npm run test:browser -- tests/browser/v2-preview.spec.ts
       - run: npm ci && npm test
         working-directory: workers
 

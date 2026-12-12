@@ -241,6 +241,7 @@ npm run dev              # Next.js development server
 npm run lint             # ESLint
 npm test                 # unit tests (frontend, client)
 npm run test:browser     # Playwright browser suite
+npm run test:browser -- tests/browser/v2-preview.spec.ts  # Signed-out order checks with fixture RPC
 npm run check:secrets    # scan tracked files and bundles for secret patterns
 npm run build:vinext     # production build for Cloudflare Workers
 npm run deploy:vinext    # REBUILDS, then deploys the app; to ship a build you checked, see docs/v2/runbook.md
