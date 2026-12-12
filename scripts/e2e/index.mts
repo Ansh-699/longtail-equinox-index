@@ -22,7 +22,21 @@ try {
     return route.abort();
   });
 
-  for (const width of [1380, 375]) {
+  // The page can fit the viewport while a nested table still clips its status
+  // column. Check both tables, including the longer outlier and quorum messages.
+  const checkTables = async () => {
+    const tables = page.getByRole("table");
+    assert(await tables.count() > 0);
+    const clipped = await tables.evaluateAll((items) => items.flatMap((table) => {
+      const frame = table.parentElement!.getBoundingClientRect();
+      return [...table.querySelectorAll("tbody td")].filter((cell) => {
+        const box = cell.getBoundingClientRect();
+        return !box.width || box.left < frame.left - 1 || box.right > frame.right + 1 || cell.scrollWidth > cell.clientWidth + 1;
+      }).map((cell) => cell.textContent);
+    }));
+    assert.deepEqual(clipped, [], "Issuer values must fit without horizontal scrolling");
+  };
+  for (const width of [1380, 911, 768, 375, 320]) {
     await page.setViewportSize({ width, height: 910 });
     await page.goto(site);
     await page.getByText(/Offline demo/).waitFor();
@@ -31,7 +45,12 @@ try {
     const capture = async (name: string) => {
       if (process.env.CAPTURE_DIR) await page.screenshot({path: process.env.CAPTURE_DIR + "/" + name + ".png",fullPage:true});
     };
-    await capture(width>1000 ? "05-sample-index" : "07-sample-mobile");
+    const listed = page.getByRole("table", { name: "Listed stock tokens" });
+    assert.equal(await listed.getByRole("columnheader").count(), 8);
+    assert.equal(await listed.getByRole("rowheader").count(), 6);
+    await checkTables();
+    if (width === 1380) await capture("05-sample-index");
+    if (width === 375) await capture("07-sample-mobile");
     await page.getByRole("button",{name:"1h",exact:true}).click();
     assert.equal(await chart.getAttribute("aria-valuemax"), "12");
     await chart.press("Home");
@@ -46,8 +65,8 @@ try {
     assert.equal(new URL(page.url()).searchParams.get("inject"), "spacex-bstocks-tokenized-stock:1.45");
     await page.reload();
     await rejected.waitFor();
-    if (width > 1000) await capture("06-sample-replay");
-    const listed = page.locator("table").first();
+    if (width === 1380) await capture("06-sample-replay");
+    await checkTables();
     assert.equal(await listed.locator("tbody tr").count(), 6);
     assert.equal(await listed.locator("tr.unused").count(), 1);
     await page.getByRole("button", { name: "Clear" }).click();
@@ -60,6 +79,7 @@ try {
     }
     await page.reload();
     await page.getByText(/Degraded · quorum/).waitFor();
+    await checkTables();
     assert.equal(await listed.locator("tr.unused").count(),3);
     await page.getByRole("button",{name:"Restore bStocks",exact:true}).click();
     await page.getByText("Quorum met").waitFor();
@@ -72,6 +92,7 @@ try {
       await tab.click();
       await page.locator(`button[data-key="${symbol}"][aria-pressed=true]`).waitFor();
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      await checkTables();
     }
     console.log(`PASS offline replay and all four companies at ${width}px`);
   }
