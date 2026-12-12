@@ -43,12 +43,28 @@ try {
     const chart = page.getByRole("slider", {name:"Inspect price history"});
     await chart.waitFor();
     const capture = async (name: string) => {
-      if (process.env.CAPTURE_DIR) await page.screenshot({path: process.env.CAPTURE_DIR + "/" + name + ".png",fullPage:true});
+      if (!process.env.CAPTURE_DIR) return;
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        await Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{})));
+      });
+      await page.screenshot({path: process.env.CAPTURE_DIR + "/" + name + ".png",fullPage:true});
     };
     const listed = page.getByRole("table", { name: "Listed stock tokens" });
     assert.equal(await listed.getByRole("columnheader").count(), 8);
     assert.equal(await listed.getByRole("rowheader").count(), 6);
     await checkTables();
+    if (width === 1380) {
+      await page.getByRole("button",{name:"Methodology"}).first().click();
+      await page.getByRole("dialog",{name:"Inside the index"}).waitFor();
+      await page.keyboard.press("Escape");
+      if (await page.locator("#motion").isVisible()) {
+        await page.emulateMedia({reducedMotion:"reduce"});
+        await page.getByRole("button",{name:"Play orbit"}).waitFor();
+        await page.emulateMedia({reducedMotion:"no-preference"});
+        await page.getByRole("button",{name:"Pause orbit"}).waitFor();
+      }
+    }
     if (width === 1380) await capture("05-sample-index");
     if (width === 375) await capture("07-sample-mobile");
     await page.getByRole("button",{name:"1h",exact:true}).click();
@@ -93,8 +109,10 @@ try {
     assert.equal(await listed.locator("tr.unused").count(),0);
     for (const symbol of ["ANTHROPIC", "OPENAI", "TSLA", "SPACEX"]) {
       const tab = page.locator(`button[data-key="${symbol}"]`);
-      await tab.click();
+      await tab.focus();
+      await tab.press("Enter");
       await page.locator(`button[data-key="${symbol}"][aria-pressed=true]`).waitFor();
+      assert(await tab.evaluate(el => el === document.activeElement));
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
       await checkTables();
     }

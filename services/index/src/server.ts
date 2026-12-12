@@ -78,6 +78,16 @@ function corsOrigin(origin: string | undefined, allowed: string[]): string | nul
   return origin && allowed.includes(origin) ? origin : null;
 }
 
+const assetTypes = new Map([
+  ["market.css", "text/css"], ["orbit.js", "text/javascript"], ["orbit.webp", "image/webp"],
+  ["manrope.woff2", "font/woff2"], ["Manrope-OFL.txt", "text/plain"],
+  ["spacex.png", "image/png"], ["openai.png", "image/png"], ["anthropic.png", "image/png"], ["tesla.svg", "image/svg+xml"],
+]);
+
+export function dashboardAsset(path: string) {
+  return assetTypes.get(path.slice(1));
+}
+
 export function handler(state: State, options: { corsOrigins: string[]; dashboard: string }, clock = nowS) {
   return (request: IncomingMessage, response: ServerResponse) => {
     const url = URL.parse(request.url ?? "/", "http://localhost");
@@ -94,6 +104,12 @@ export function handler(state: State, options: { corsOrigins: string[]; dashboar
       return response.end();
     }
     if (request.method !== "GET") return send(405, { error: "GET only" });
+    const mime = dashboardAsset(url.pathname);
+    if (mime) {
+      const bytes = readFileSync(new URL("../public" + url.pathname, import.meta.url));
+      response.writeHead(200, { "content-type": mime, "x-content-type-options": "nosniff" });
+      return response.end(bytes);
+    }
     const now = clock();
     expire(state, now);
     if (url.pathname === "/" || url.pathname === "/index" || url.pathname === "/index.html") return send(200, options.dashboard, "text/html; charset=utf-8");

@@ -26,3 +26,15 @@ test("isolated replay and read-only live pricing share the same rules", async ()
   assert.equal((await readIndex(url("/v1/index/UNKNOWN"), now, async () => assert.fail())).status, 404);
   assert.equal((await edge.fetch(new Request(url(path), {method:"POST"}), {ASSETS:{fetch}})).status, 405);
 });
+
+test("live and sample dashboards resolve the same public assets only", async () => {
+  const env = { ASSETS: { fetch: async (input: RequestInfo | URL) => new Response(String(input)) } };
+  for (const prefix of ["", "/sample"]) {
+    for (const file of ["orbit.js", "market.css", "manrope.woff2", "orbit.webp"]) {
+      const asset = await edge.fetch(new Request(url(prefix+"/"+file)), env);
+      assert.equal(await asset.text(), url("/"+file).href);
+    }
+    const unknown = await edge.fetch(new Request(url(prefix+"/src/edge.ts")), env);
+    assert.equal(unknown.status, 404);
+  }
+});

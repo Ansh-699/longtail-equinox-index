@@ -2,7 +2,7 @@
 import companies from "../baskets.json" with { type: "json" };
 import quotes from "../test/fixtures/simple-price.json" with { type: "json" };
 import { demoState } from "./demo.ts";
-import { ATTRIBUTION, findCompany, indexResponse, type State, type HistoryPoint } from "./server.ts";
+import { ATTRIBUTION, dashboardAsset, findCompany, indexResponse, type State, type HistoryPoint } from "./server.ts";
 import type { CompanyIndex } from "./index.ts";
 
 const sample = demoState(companies, quotes);
@@ -55,6 +55,8 @@ export default {
     if (!["GET", "HEAD"].includes(request.method)) return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
     const url = new URL(request.url);
     const path = url.pathname;
+    const resource = path.startsWith("/sample/") ? path.slice("/sample".length) : path;
+    if (dashboardAsset(resource)) return env.ASSETS.fetch(new URL(resource, url));
     if (path === "/favicon.ico") return new Response(null, {status: 204});
     if (path === "/v2" || path === "/v2/") return Response.redirect("https://equinox.ansht.workers.dev/v2", 302);
     if (path === "/sample") return Response.redirect(new URL("/sample/" + url.search, url), 302);
@@ -62,7 +64,7 @@ export default {
       const asset = await env.ASSETS.fetch(new URL("/index.html", url));
       return new Response(asset.body, {status: asset.status, headers: {
         ...headers, "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer",
-        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+        "content-security-policy": "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
       }});
     }
     return readIndex(url, Math.floor(Date.now() / 1000));

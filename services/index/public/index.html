@@ -3,138 +3,63 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#06070d">
 <title>Equinox Index</title>
-<style>
-  :root { color-scheme:dark; --bg:#0d1117; --panel:#131922; --line:#26303d; --text:#f0f4fa; --dim:#a3afc2; --up:#68e2bb; --down:#ff9586; --warn:#f6c574; --blue:#90baff }
-  * { box-sizing:border-box }
-  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.5 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif; font-variant-numeric:tabular-nums }
-  header, main, footer { width:min(1176px,93%); margin:auto }
-  header, .row, nav, .ranges { display:flex; gap:12px; align-items:center; flex-wrap:wrap }
-  header { padding:21px 0; border-bottom:1px solid var(--line) }
-  h1, h2, h3, p { margin:0 }
-  h1 { display:flex; align-items:center; gap:10px; font-size:20px; letter-spacing:-.04em; font-weight:600 }
-  h2 { font-size:22px; letter-spacing:-.04em; font-weight:600 }
-  h3 { font-size:16px; letter-spacing:-.02em; font-weight:580 }
-  header span, .attr, .rule, .caption { font-size:12px }
-  .links { display:flex; gap:16px; font-size:13px }
-  .links[hidden] { display:none }
-  nav { margin-left:auto; gap:4px }
-  button, select, input { color:var(--text); background:var(--bg); font:inherit; font-size:13px; border:1px solid var(--line); padding:9px 12px; border-radius:7px; min-width:0; max-width:100% }
-  button, select { cursor:pointer }
-  button { white-space:nowrap; font-weight:550 }
-  nav button,.ranges button { border-color:transparent; background:none; color:var(--dim) }
-  nav button[aria-pressed=true], .ranges button[aria-pressed=true] { background:#23344b; color:#bad6ff }
-  button:enabled:hover { border-color:var(--blue); color:var(--blue) }
-  button:disabled { opacity:.55; cursor:not-allowed }
-  :focus-visible { outline:2px solid var(--blue); outline-offset:3px }
-  .dim, .attr, a, .rule, .caption, th { color:var(--dim) }
-  a { text-underline-offset:3px }
-  .ok { color:var(--up) } .bad { color:var(--down) } .warn { color:var(--warn) }
-  .badge { font-size:12px; padding:3px 9px; background:#21332f; border-radius:5px }
-  .badge.bad, .badge.warn { background:#372e23 }
-  .row { justify-content:space-between }
-  main { padding:24px 0 8px; display:grid; grid-template-columns:minmax(0,1fr); gap:18px }
-  .grid { display:grid; gap:18px; grid-template-columns:minmax(0,2.1fr) minmax(305px,1fr) }
-  section { min-width:0; border:1px solid var(--line); border-radius:14px; background:var(--panel); padding:22px }
-  .price { font-size:clamp(32px,4vw,46px); font-weight:560; letter-spacing:-.05em; line-height:1.25 }
-  .ranges { gap:2px }
-  .ranges button { padding:5px 10px }
-  .chart { display:block; position:relative; margin:12px 0; --axis:70px; padding-right:var(--axis); color:var(--dim); cursor:crosshair }
-  .chart svg { width:100%; height:188px; display:block; overflow:visible }
-  .chart .axis { position:absolute; right:0; font-size:11px; transform:translateY(-50%) }
-  #cursor { position:absolute; left:calc((100% - var(--axis)) * var(--position)); top:0; bottom:0; border-left:1px dashed var(--dim); pointer-events:none; visibility:hidden }
-  .chart:hover #cursor,.chart:focus #cursor { visibility:visible }
-  .cards { margin-top:16px; padding-top:16px; border-top:1px solid var(--line); display:flex; flex-wrap:wrap; justify-content:space-between; gap:12px }
-  .label { color:var(--dim); font-size:12px }
-  .value { font-size:18px; font-weight:550 }
-  .lab { display:grid; align-content:start; gap:14px }
-  .lab label { display:grid; gap:5px; color:var(--dim); font-size:13px }
-  .lab select { width:100% }
-  .lab .actions { display:grid; grid-template-columns:1fr 1fr; gap:10px }
-  #inject { background:var(--blue); color:#0e1d32; border-color:transparent }
-  #inject:hover { background:#abccff }
-  .result { display:grid; gap:7px; padding-top:12px; border-top:1px solid var(--line); font-size:13px }
-  .basket { padding-bottom:14px }
-  .scroll { overflow:auto; margin:12px 0 6px }
-  table { width:100%; border-collapse:collapse; font-size:13px }
-  th,td { white-space:nowrap; text-align:right; padding:10px 8px; border-bottom:1px solid var(--line) }
-  tr:last-child td { border:0 }
-  th { font-weight:500; font-size:12px }
-  th:first-child,td:first-child { text-align:left; padding-left:0; font-weight:560 }
-  .weight { display:inline-block; width:70px; height:5px; background:#303a49; border-radius:5px; vertical-align:middle; margin-right:10px }
-  .weight i { display:block; height:100%; border-radius:inherit; background:var(--blue) }
-  .unused td { color:var(--dim) }
-  td button { font-size:12px; padding:5px 9px; background:transparent; color:var(--dim) }
-  .field { display:none }
-  .status { white-space:normal; overflow-wrap:anywhere }
-  .back { color:var(--blue) }
-  .attr { margin-top:10px }
-  footer { padding:10px 0 36px }
-  @media(max-width:910px) {
-    .grid { grid-template-columns:minmax(0,1fr) }
-    nav { width:100%; margin:0; gap:0; justify-content:space-between }
-    nav button { font-size:12px; padding:8px 7px }
-    .lab { grid-template-columns:minmax(0,1fr) 98px }
-    .lab > :is(h3,p,div) { grid-column:1/-1 }
-    .lab select { height:41px }
-    /* Keep every quote and its rejection reason visible together on phones.
-       Retain column headers for table navigation when displaying rows as grids. */
-    .scroll { overflow:visible }
-    table,tbody { display:block }
-    thead { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
-    tbody tr {
-      display:grid; align-items:center; gap:9px 6px; padding:14px 0;
-      grid-template-columns:repeat(3,minmax(0,1fr));
-      grid-template-areas:"issuer status replay" "price weight delta" "volume volume age";
-      border-top:1px solid var(--line)
-    }
-    tbody tr.unused { grid-template-areas:"issuer issuer replay" "status status status" "price weight delta" "volume volume age" }
-    tbody tr:last-child { padding-bottom:0 }
-    td { white-space:normal; overflow-wrap:anywhere; border:0; padding:0; text-align:left }
-    td:first-child { grid-area:issuer; font-size:15px }
-    .quote { grid-area:price }
-    .allocation { grid-area:weight; text-align:center }
-    .weight { display:none }
-    .replay { grid-area:replay; text-align:right }
-    .replay button { min-height:42px; padding:6px 11px; color:var(--text) }
-    .replay button.back { color:var(--blue) }
-    .delta { grid-area:delta; text-align:right }
-    .volume { grid-area:volume }
-    .age { grid-area:age; text-align:right }
-    .status { grid-area:status; text-align:center; font-size:12px }
-    .unused .status { text-align:left }
-    .field { display:block; color:var(--dim); font-size:12px }
-    .volume .field,.age .field { display:inline; margin-right:5px }
-  }
-  @media(max-width:620px) {
-    header { padding:16px 0 10px }
-    main { padding-top:14px; gap:14px }
-    .grid { gap:14px }
-    section { padding:15px }
-    .chart svg { height:138px }
-    .cards { display:grid; grid-template-columns:1fr 1fr }
-    .basket .row, .lab .row { gap:6px }
-    .basket .rule { text-wrap:balance }
-    .price { font-size:32px }
-    .ranges button { padding:5px 7px; font-size:12px }
-    nav button { font-size:clamp(10px,3.2vw,12px) }
-    .lab { grid-template-columns:minmax(0,1fr) 82px }
-    .lab input { width:100% }
-  }
-</style>
+<link rel="preload" href="manrope.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="market.css">
 </head>
 <body>
-<header>
-  <h1><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path d="M2 15a14 14 0 0 1 28 0Z" fill="#90baff"/><path d="M2 19h28M5 24h22M11 29h10" stroke="#90baff" stroke-width="2.6"/></svg>Equinox Index</h1>
-  <span class="dim">Cross-issuer pricing</span>
-  <div class="links" hidden><a id="mode"></a><a id="terminal" href="/v2">Devnet terminal ↗</a></div>
-  <nav id="tabs" aria-label="Company"></nav>
+<header class="top">
+  <div class="head wrap">
+    <a href="#overview" class="brand" aria-label="Equinox Index">
+      <svg viewBox="0 0 42 38" fill="none" aria-hidden="true">
+        <defs><linearGradient id="orb" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#889cff"/></linearGradient></defs>
+        <circle cx="21" cy="19" r="14" fill="url(#orb)"/>
+        <path d="M6 24Q21 23 35 12" stroke="#080a12" stroke-width="4"/>
+        <path d="M10 17C-25 42 70 -3 31 10" stroke="#edefff" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>Equinox
+    </a>
+    <nav class="links" aria-label="Dashboard">
+      <a href="#overview">Overview</a><a href="#issuers">Issuers</a><a href="#replay">Replay</a>
+      <button type="button" class="header-method" data-how>Methodology</button>
+    </nav>
+    <a id="terminal" class="chip" href="/v2" hidden>Devnet terminal
+      <svg aria-hidden="true" viewBox="0 0 20 20" width="17" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 16 16 4M5 4h11v11"/></svg>
+    </a>
+  </div>
 </header>
-<main id="main"><p class="dim">Reading issuer prices…</p></main>
-<footer class="attr">
-  <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Data by CoinGecko API</a>.
-  Solid lines show the index. Dashed lines show the legacy v1 oracle on Solana devnet when available. Refreshes every 15 seconds.
-</footer>
+<main id="overview">
+  <div class="hero">
+    <div class="scene"><canvas id="orbit" aria-hidden="true"></canvas></div>
+    <div class="wrap inner">
+      <div id="headline" class="lead"><p class="dim">Reading issuer prices…</p></div>
+      <button id="motion" class="circle motion" type="button" hidden>
+        <svg class="pause" viewBox="0 0 16 16" width="15" aria-hidden="true"><path d="M5 3v10M11 3v10" stroke="currentColor" stroke-linecap="round" stroke-width="2.2"/></svg>
+        <svg class="play" viewBox="0 0 16 16" width="15" aria-hidden="true"><path d="M4 2l10 6-10 6z" fill="currentColor"/></svg>
+      </button>
+    </div>
+  </div>
+  <div class="wrap">
+    <nav id="tabs" class="tabs" aria-label="Company"></nav>
+    <div id="main"></div>
+    <footer class="row">
+      <span id="foot">Live pricing from the Equinox reporter. Refreshes every 15 seconds.</span>
+      <a id="gecko" href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Data by CoinGecko API ↗</a>
+    </footer>
+  </div>
+</main>
+<dialog id="guide" aria-labelledby="guide-title">
+  <div class="row"><h2 id="guide-title">Inside the index</h2>
+    <button class="circle" aria-label="Close methodology" onclick="this.closest('dialog').close()">
+      <svg viewBox="0 0 20 20" width="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4l12 12M4 16 16 4"/></svg>
+    </button>
+  </div>
+  <p><strong>One price per company.</strong> Equinox compares quotes from issuers that tokenize the same stock. Each orbiting moon represents one included quote across the company's baskets.</p>
+  <p><strong>Check the quotes.</strong> Stale prices and outliers receive zero weight. Each basket needs a minimum number of valid quotes to meet quorum.</p>
+  <p><strong>Combine the prices.</strong> Each basket uses a median weighted by trading volume. A cap limits how much one issuer can influence it. Locked and listed shares are priced separately.</p>
+  <p><strong>Test a disruption.</strong> Multiply one price or exclude an issuer to see how the index responds. The replay leaves reported prices and history unchanged.</p>
+</dialog>
+<script src="orbit.js"></script>
 <script>
 const $ = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content; };
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
@@ -147,17 +72,13 @@ const ATTR = '<div class="attr"><a href="https://www.coingecko.com/en/api" targe
 const sample = location.pathname === "/sample/";
 const api = sample ? "/sample/v1/index" : "/v1/index";
 const hosted = location.hostname === "equinox.ansht.in";
-if (hosted) {
-  const mode = document.querySelector("#mode");
-  mode.parentElement.hidden = false;
-  mode.textContent = sample ? "Live index" : "Try a replay";
-  mode.href = sample ? "/" : "/sample/?symbol=SPACEX&inject=spacex-bstocks-tokenized-stock:1.45";
-}
-if (sample) {
-  const label = document.querySelector("header span");
-  label.textContent = hosted ? "Replay · invented prices and volumes" : "Offline demo · invented prices and volumes";
-  label.className = "warn";
-  document.querySelector("footer").textContent = "The sample uses a fixed clock. No wallet, live prices or Solana connection.";
+document.querySelector("#terminal").hidden=!hosted;
+document.addEventListener("click",e=>{
+  if(e.target.closest("[data-how]")) document.getElementById("guide").showModal();
+});
+if(sample){
+  document.querySelector("#foot").textContent="This replay uses invented prices and volumes on a fixed clock.";
+  document.querySelector("#gecko").hidden=true;
 }
 const params = new URLSearchParams(location.search);
 let selected = (params.get("symbol") || "SPACEX").toUpperCase();
@@ -185,7 +106,7 @@ function card(label, value) {
 }
 
 const time = t => new Date(t * 1000).toISOString().slice(5,16).replace("T"," ");
-function plot(points) {
+function plot(points, cursorTime) {
   const chart = document.querySelector("#plot");
   const end = points.at(-1)?.t;
   const rows = points.filter(p => p.t >= end - range * 3600);
@@ -206,13 +127,15 @@ function plot(points) {
   const first = prices[0], last = prices.at(-1);
   const change = 100 * (last.price / first.price - 1);
   chart.replaceChildren($(`
-    <div class="row caption"><span class="dim">${sample ? "Sample" : "Index"} history · ${age(end-start)}</span>
+    <div class="row caption"><div class="row"><span class="key">${sample ? "Sample" : "Index"} price</span>${rows.some(p=>p.onchain!=null)?'<span class="key legacy">Legacy oracle</span>':""}</div>
       <span class="${change >= 0 ? "ok" : "bad"}">${pct(change)}</span></div>
-    <div class="chart" tabindex="0" role="slider" aria-label="Inspect price history" aria-valuemin="0" aria-valuemax="${prices.length-1}">
+    <div class="chart" id="timeline" tabindex="0" role="slider" aria-label="Inspect price history" aria-valuemin="0" aria-valuemax="${prices.length-1}">
       ${[0,25,50,75,100].map(n => `<span class="axis" style="top:${n}%">${usd(hi-(hi-lo)*n/100)}</span>`).join("")}
       <svg viewBox="0 0 1000 200" preserveAspectRatio="none" aria-hidden="true">
-        <path d="M0 0H1000M0 50H1000M0 100H1000M0 150H1000M0 200H1000" stroke="var(--line)" stroke-dasharray="4 4"/>
-        <path d="${path("price")}" fill="none" stroke="var(--up)" stroke-linejoin="round" stroke-width="2" vector-effect="non-scaling-stroke"/>
+        <path d="M0 0H1000M0 50H1000M0 100H1000M0 150H1000M0 200H1000" stroke="var(--edge)" stroke-dasharray="4 4"/>
+        <defs><linearGradient id="tint" x1="0" y1="0" x2="0" y2="1"><stop stop-color="var(--accent)" stop-opacity=".34"/><stop offset="1" stop-color="var(--accent)" stop-opacity=".006"/></linearGradient></defs>
+        ${rows.length===prices.length?`<path class="trace" d="${path("price")}L1000 200H0Z" fill="url(#tint)"/>`:""}
+        <path class="trace" d="${path("price")}" fill="none" stroke="var(--accent)" stroke-linejoin="round" stroke-width="2" vector-effect="non-scaling-stroke"/>
         <path d="${path("onchain")}" fill="none" stroke="var(--dim)" stroke-width="1.5" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>
       </svg>
       <div id="cursor"></div>
@@ -225,12 +148,13 @@ function plot(points) {
     index = Math.max(0,Math.min(i,prices.length-1));
     const p = prices[index];
     const label = time(p.t) + " UTC · " + usd(p.price) + (p.onchain == null ? "" : " · Oracle " + usd(p.onchain)) + (p.degraded ? " · degraded" : "");
+    area.dataset.time=p.t;
     area.setAttribute("aria-valuenow", index);
     area.setAttribute("aria-valuetext", label);
     chart.querySelector("#cursor").style.setProperty("--position", x(p));
     chart.querySelector("#point").textContent = label;
   }
-  inspect(prices.length-1);
+  inspect(cursorTime ? Math.max(0, prices.findLastIndex(p=>p.t<=cursorTime)) : prices.length-1);
   area.onpointermove = area.onpointerdown = e => {
     const pos = (e.clientX-svg.getBoundingClientRect().left) / svg.clientWidth;
     inspect(prices.reduce((j,p,i) => Math.abs(x(p)-pos)<Math.abs(x(prices[j])-pos) ? i : j,0));
@@ -284,24 +208,57 @@ async function render(id) {
   if (id !== renderId) return;
   const live = list.companies.find(c => c.key === one.key);
   const active = replay || omitted.length;
-  tabs.replaceChildren($(list.companies.map(c => `<button data-key="${esc(c.key)}" aria-pressed="${c.key === one.key}">${esc(c.key)}</button>`).join("")));
+  const focusKey = document.activeElement?.dataset.key;
+  const focusRange = document.activeElement?.dataset.range;
+  const cursorTime = document.activeElement?.dataset.time;
+  tabs.replaceChildren($(list.companies.map(c => `<button data-key="${esc(c.key)}" aria-pressed="${c.key === one.key}"><span class="logo"><img alt="" src="${c.key==="TSLA"?"tesla":esc(c.key.toLowerCase())}.${c.key==="TSLA"?"svg":"png"}"></span>
+      <span class="tab-body"><strong>${esc(c.name)}</strong><small>${usd(c.price)}</small></span>
+      <svg class="indicator" width="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="8" cy="8" r="6.5"/>${c.key===one.key?'<circle cx="8" cy="8" r="3" fill="currentColor"/>':""}</svg></button>`).join("")));
   const issuers = Object.values(one.baskets).flatMap(b => b.issuers);
   const changed = issuers.find(i => i.id === one.injected?.id);
   const draft = main.querySelector("#inject-id");
   const keep = draft && main.dataset.view === location.search;
-  const focusId = keep && document.activeElement?.id;
-  const issuer = keep ? draft.value : replay?.split(":")[0];
+  const focusId = document.activeElement?.id;
+  const focusIssuer = document.activeElement?.dataset.issuer;
+  const issuer = keep ? draft.value : replay?.split(":")[0] ?? issuers[1]?.id;
   const factor = keep ? main.querySelector("#inject-factor").value : replay?.split(":")[1] ?? "1.45";
   const chain = one.onchain;
   const change = live?.price && one.price ? 100*(one.price/live.price - 1) : null;
+  const valid=issuers.filter(i=>i.used).length;
+  const first=past.points.find(p=>p.price!=null);
+  const last=past.points.findLast(p=>p.price!=null);
+  const drift=first?.price && last && first.t!==last.t ? (last.price/first.price-1)*100 : null;
+  const switched=main.dataset.key!==one.key;
+  const header=document.querySelector("#headline");
+  const target=sample?"/":hosted?"/sample/?symbol=SPACEX&inject=spacex-bstocks-tokenized-stock:1.45":"#replay";
+  const cta=sample&&hosted?"Live index":sample?"Edit replay":"Try a replay";
+  const playIcon='<svg viewBox="0 0 20 20" width="17" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M5 3L16 10 5 17z"/></svg>';
+  const arrow='<svg viewBox="0 0 20 20" width="16" fill="none" aria-hidden="true" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><path d="M10 3v14M4 11l6 6 6-6"/></svg>';
+  document.documentElement.style.setProperty("--accent",({ANTHROPIC:"#ffb480",OPENAI:"#8bebc7",TSLA:"#fc92ae"})[one.key]||"#98b7ff");
+  document.title=one.name+" · Equinox Index";
+  window.setOrbit?.(one.key,valid);
+  header.replaceChildren($(`
+    <div class="kicker"><i class="status-dot ${sample||active||one.lastError?'warn':'ok'}"></i>${sample?(hosted?"Sample replay · invented prices":"Offline demo · invented prices"):active?"Replay · modified quotes":one.lastError?"Price update delayed":"Live index"}<span class="divider"></span>${esc(one.source)}</div>
+    <div class="spot"><h1>${esc(one.name)}</h1><span class="symbol">${esc(one.symbol)}</span></div>
+    <div class="price-row"><div class="price">${usd(one.price)}</div>
+      ${drift===null||active?"":`<div class="delta24 ${drift<0?"bad":"ok"}">${drift<0?"↘":"↗"} ${pct(drift)} <small>${Math.round((last.t-first.t)/3600)||1}h</small></div>`}
+    </div>
+    <div class="meta">${one.degraded?`<span class="badge bad">Degraded · ${esc(one.reasons.join(" · "))}</span>`:'<span class="badge ok"><svg viewBox="0 0 18 18" width="16" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.6"><circle cx="9" cy="9" r="7.4"/><path d="M5 9l3 3 5-6"/></svg>Quorum met</span>'}
+    <span class="divider"></span><span>${valid} of ${issuers.length} quotes active</span></div>
+    <div class="hero-actions">
+      <a id="mode" href="${sample&&!hosted?"#replay":target}" class="pill primary">${playIcon}${cta}</a>
+      <a href="#issuers" class="pill secondary">View issuers${arrow}</a>
+    </div>`));
+  if (switched && !matchMedia("(prefers-reduced-motion: reduce)").matches)
+    header.animate([{opacity:.4,transform:"translateY(8px)"},{opacity:1,transform:"none"}],{duration:420,easing:"cubic-bezier(.2,.8,.3,1)"});
   main.dataset.view = location.search;
+  main.dataset.key=one.key;
+  main.classList.toggle("change",switched);
   main.replaceChildren($(`
-    <div class="row"><h2>${esc(one.name)} <span class="dim caption">${esc(one.symbol)}</span></h2>
-      ${one.degraded ? `<span class="badge bad">Degraded · ${esc(one.reasons.join(" · "))}</span>` : '<span class="badge ok">Quorum met</span>'}</div>
     ${one.lastError ? '<p role="alert" class="warn">The last update failed. Check the age of each source.</p>' : ""}
     <div class="grid">
-      <section>
-        <div class="row"><div><div class="label">${active ? "Replay" : "Index"} price · ${esc(one.source)}</div><div class="price">${usd(one.price)}</div></div>
+      <section class="panel">
+        <div class="row"><h2>Price history</h2>
           <div class="ranges">${[1,6,24].map(h=>`<button aria-pressed="${range===h}" data-range="${h}">${h}h</button>`).join("")}</div></div>
         <div id="plot"></div>
         <div class="cards">
@@ -312,12 +269,14 @@ async function render(id) {
           ${one.lockedDiscountPct == null ? "" : card("Locked vs listed",pct(one.lockedDiscountPct))}
         </div>${credit}
       </section>
-      <section class="lab">
-        <h3>Replay a bad print</h3>
-        <p class="dim">Change one quote or exclude feeds below. Only this view changes. History stays intact.</p>
-        <label>Issuer<select id="inject-id">${issuers.map(i => `<option value="${esc(i.id)}" ${issuer === i.id ? "selected" : ""}>${esc(i.issuer)}</option>`).join("")}</select></label>
-        <label>Multiplier<input id="inject-factor" type="number" required step="any" min="0.01" max="100" value="${esc(factor)}"></label>
-        <div class="actions"><button id="inject">Inject</button><button id="clear">Clear</button></div>
+      <section class="lab" id="replay">
+        <div class="row"><h2>Price replay</h2><svg aria-hidden="true" width="21" viewBox="0 0 24 24" stroke="var(--accent)" stroke-width="1.7" fill="none" stroke-linecap="round"><path d="M2 12h5l3-8 4 16 3-8h5"/></svg></div>
+        <p>Multiply one issuer’s quote to test how the index handles an outlier.</p>
+        <div class="form">
+          <label>Issuer<select id="inject-id">${issuers.map(i => `<option value="${esc(i.id)}" ${issuer === i.id ? "selected" : ""}>${esc(i.issuer)}</option>`).join("")}</select></label>
+          <label>Multiplier<input id="inject-factor" type="number" required step="any" min="0.01" max="100" value="${esc(factor)}"></label>
+        </div>
+        <div class="actions"><button id="inject">Inject</button><button class="secondary chip" style="width:100%" id="clear">Clear</button></div>
         <div class="result">
           <div class="row"><span class="dim">${sample ? "Sample" : "Live"} index</span><b>${usd(live?.price)}</b></div>
           <div class="row"><span class="dim">Replay change</span><b>${active ? pct(change) : "—"}</b></div>
@@ -326,14 +285,19 @@ async function render(id) {
         </div>
       </section>
     </div>
+    <div id="issuers" class="row"><h2>Issuer breakdown</h2><button class="help-tip" data-how>Methodology <span aria-hidden="true">↗</span></button></div>
     ${Object.entries(one.baskets).map(([name,b]) => basketTable(b,one.rules[name],one.price)).join("")}
-    ${one.conversion ? `<p class="dim">Conversion from ${esc(one.conversion.from)} to ${esc(one.conversion.to)} · ${(100*one.conversion.weight).toFixed(1)}% complete · ${esc(one.conversion.start.slice(0,10))} to ${esc(one.conversion.end.slice(0,10))}</p>` : ""}
-    ${one.notes.map(n=>`<p class="dim">${esc(n)}</p>`).join("")}`));
-  plot(past.points);
+    ${one.conversion ? `<p class="notes">Conversion from ${esc(one.conversion.from)} to ${esc(one.conversion.to)} · ${(100*one.conversion.weight).toFixed(1)}% complete · ${esc(one.conversion.start.slice(0,10))} to ${esc(one.conversion.end.slice(0,10))}</p>` : ""}
+    ${one.notes.map(n=>`<p class="notes">${esc(n)}</p>`).join("")}`));
+  plot(past.points,keep && cursorTime);
+  if (focusRange) main.querySelector(`[data-range="${focusRange}"]`)?.focus({preventScroll:true});
   if (focusId) document.getElementById(focusId)?.focus({preventScroll:true});
+  if (focusKey || focusIssuer) [...document.querySelectorAll("[data-key],[data-issuer]")].find(el=>
+    (focusKey && el.dataset.key===focusKey) || (focusIssuer && el.dataset.issuer===focusIssuer))?.focus({preventScroll:true});
   main.querySelectorAll("[data-range]").forEach(b => b.onclick = () => {
     range = Number(b.dataset.range);
     main.querySelectorAll("[data-range]").forEach(el => el.setAttribute("aria-pressed",String(el===b)));
+    document.getElementById("plot").classList.add("redraw");
     plot(past.points);
   });
   tabs.querySelectorAll("button").forEach(b => b.onclick = () => choose(b.dataset.key,null));
@@ -353,7 +317,16 @@ async function render(id) {
 function refresh() {
   const id = ++renderId;
   render(id).catch(e => {
-    if (id === renderId) main.replaceChildren($(`<p role="alert" class="bad">${esc(e.message)}</p><a href="?symbol=SPACEX">Return to the index</a>`));
+    if (id !== renderId) return;
+    if(main.dataset.key && main.dataset.view===location.search){
+      const badge=document.querySelector(".kicker");
+      badge.textContent="Update failed · showing last successful quote";
+      badge.classList.add("warn");
+      return;
+    }
+    delete main.dataset.key;
+    document.querySelector("#headline").replaceChildren($('<h1>Price unavailable</h1>' + (hosted && !sample ? '<div class="hero-actions"><a class="pill primary" href="/sample/">Try a replay</a></div>' : '')));
+    main.replaceChildren($(`<p role="alert" class="error bad">${esc(e.message)}</p><a href="?symbol=SPACEX">Return to the index</a>`));
   });
 }
 refresh();
