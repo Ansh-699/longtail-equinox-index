@@ -4,12 +4,10 @@ import { createServer } from "node:http";
 import { computeCompany } from "./index.ts";
 import { handler, type State } from "./server.ts";
 
-export function demoServer() {
-  const read = (file: string) => readFileSync(new URL(file, import.meta.url), "utf8");
-  const quotes: State["quotes"] = JSON.parse(read("../test/fixtures/simple-price.json"));
+export function demoState(companies: State["companies"], quotes: State["quotes"]): State {
   const asOf = quotes["spacex-xstocks"].last_updated_at! + 30;
   const state: State = {
-    companies: JSON.parse(read("../baskets.json")), snapshots: {}, quotes, fetchedAt: asOf,
+    companies, snapshots: {}, quotes, fetchedAt: asOf,
     lastError: null, onchain: {}, history: {}, historySize: 0, pollS: 0,
   };
   // Deterministic five-minute scenarios, anchored at the exact fixture price.
@@ -28,7 +26,13 @@ export function demoServer() {
     }
     state.history[key] = points.reverse();
   }
-  const sample = handler(state, { corsOrigins: [], dashboard: read("../public/index.html") }, () => asOf);
+  return state;
+}
+
+export function demoServer() {
+  const read = (file: string) => readFileSync(new URL(file, import.meta.url), "utf8");
+  const state = demoState(JSON.parse(read("../baskets.json")), JSON.parse(read("../test/fixtures/simple-price.json")));
+  const sample = handler(state, { corsOrigins: [], dashboard: read("../public/index.html") }, () => state.fetchedAt!);
   return createServer((req, res) => {
     if (req.url === "/") return res.writeHead(302, { location: "/sample/" }).end();
     if (!req.url?.startsWith("/sample/")) return res.writeHead(404).end();

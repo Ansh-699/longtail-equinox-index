@@ -101,34 +101,41 @@ export function handler(state: State, options: { corsOrigins: string[]; dashboar
       const fresh = state.fetchedAt != null && now - state.fetchedAt <= state.pollS * 3 + 30;
       return send(fresh ? 200 : 503, { ok: fresh, fetchedAt: state.fetchedAt, lastError: state.lastError });
     }
-    if (url.pathname === "/v1/index") {
-      return send(200, {
-        companies: Object.keys(state.companies).map((key) => {
-          const { symbol, name, price, spread, spreadPct, confidence, asOf, ageS, degraded, reasons, onchain, lockedDiscountPct } = view(state, key, now);
-          return { key, symbol, name, price, spread, spreadPct, confidence, asOf, ageS, degraded, reasons, onchain, lockedDiscountPct };
-        }),
-        fetchedAt: state.fetchedAt, lastError: state.lastError, attribution: ATTRIBUTION,
-      });
-    }
-    const match = url.pathname.match(/^\/v1\/index\/([A-Za-z0-9-]+)(\/history)?$/);
-    const found = match && findCompany(state, match[1]);
-    if (!found) return send(404, { error: "unknown symbol", symbols: Object.values(state.companies).map((c) => c.symbol) });
-    if (match[2]) return send(200, { symbol: found[1].symbol, points: state.history[found[0]] ?? [], attribution: ATTRIBUTION });
-    // Outage experiments run on a copy. They never enter the history or the reporter feed.
-    const ids = new Set(Object.values(found[1].baskets).flatMap(b => b.issuers.map(i => i.id)));
-    const omitted = [...new Set(url.searchParams.getAll("omit"))];
-    if (omitted.some(id => !ids.has(id))) return send(400, { error: "Choose issuers in this company." });
-    const injectParam = url.searchParams.get("inject");
-    let inject: { id: string; factor: number } | undefined;
-    if (injectParam != null) {
-      const [id, value, extra] = injectParam.split(":");
-      const factor = Number(value);
-      if (!ids.has(id) || omitted.includes(id) || extra != null || !Number.isFinite(factor) || factor <= 0 || !Number.isFinite((state.quotes[id]?.usd ?? 1) * factor))
-        return send(400, { error: "Choose an issuer in this company and a positive multiplier, e.g. spacex-xstocks:1.45" });
-      inject = { id, factor };
-    }
-    return send(200, view(state, found[0], now, inject, omitted));
+    const { status, body } = indexResponse(state, url, now);
+    return send(status, body);
   };
+}
+
+/** Shared read-only routes for the reporter and the Cloudflare dashboard. */
+export function indexResponse(state: State, url: URL, now: number) {
+  const send = (status: number, body: unknown) => ({status, body});
+  if (url.pathname === "/v1/index") {
+    return send(200, {
+      companies: Object.keys(state.companies).map((key) => {
+        const { symbol, name, price, spread, spreadPct, confidence, asOf, ageS, degraded, reasons, onchain, lockedDiscountPct } = view(state, key, now);
+        return { key, symbol, name, price, spread, spreadPct, confidence, asOf, ageS, degraded, reasons, onchain, lockedDiscountPct };
+      }),
+      fetchedAt: state.fetchedAt, lastError: state.lastError, attribution: ATTRIBUTION,
+    });
+  }
+  const match = url.pathname.match(/^\/v1\/index\/([A-Za-z0-9-]+)(\/history)?$/);
+  const found = match && findCompany(state, match[1]);
+  if (!found) return send(404, { error: "unknown symbol", symbols: Object.values(state.companies).map((c) => c.symbol) });
+  if (match[2]) return send(200, { symbol: found[1].symbol, points: state.history[found[0]] ?? [], attribution: ATTRIBUTION });
+  // Outage experiments run on a copy. They never enter the history or the reporter feed.
+  const ids = new Set(Object.values(found[1].baskets).flatMap(b => b.issuers.map(i => i.id)));
+  const omitted = [...new Set(url.searchParams.getAll("omit"))];
+  if (omitted.some(id => !ids.has(id))) return send(400, { error: "Choose issuers in this company." });
+  const injectParam = url.searchParams.get("inject");
+  let inject: { id: string; factor: number } | undefined;
+  if (injectParam != null) {
+    const [id, value, extra] = injectParam.split(":");
+    const factor = Number(value);
+    if (!ids.has(id) || omitted.includes(id) || extra != null || !Number.isFinite(factor) || factor <= 0 || !Number.isFinite((state.quotes[id]?.usd ?? 1) * factor))
+      return send(400, { error: "Choose an issuer in this company and a positive multiplier, e.g. spacex-xstocks:1.45" });
+    inject = { id, factor };
+  }
+  return send(200, view(state, found[0], now, inject, omitted));
 }
 
 /** One poll: prices for every issuer in one call, then the snapshots; history gets one point per company. */

@@ -11,7 +11,7 @@
 <p align="center">
   <b>CoinGecko Long Tail · Trading track</b><br>
   Several issuers sell tokens for the same company. Equinox rejects stale prices and outliers, then uses a capped, volume-weighted median to price four perpetual markets on Solana devnet.<br>
-  <a href="https://api.ansht.in/index?symbol=SPACEX">Inspect the SpaceX issuers</a> · <a href="https://equinox.ansht.workers.dev/v2">Trade with test USDC</a>
+  <a href="https://equinox.ansht.in/index?symbol=SPACEX">Inspect the SpaceX issuers</a> · <a href="https://equinox.ansht.in/sample/?symbol=SPACEX&amp;inject=spacex-bstocks-tokenized-stock:1.45">Replay an outlier</a> · <a href="https://equinox.ansht.workers.dev/v2">Trade with test USDC</a>
 </p>
 
 <p align="center">

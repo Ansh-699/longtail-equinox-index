@@ -138,3 +138,15 @@ maker's host to it, which is where the terminal looks
 | `GET /`, `GET /index` | Dashboard. Share a replay with `/index?symbol=SPACEX&inject=spacex-bstocks-tokenized-stock:1.45`. Clear restores live prices. |
 
 Data by [CoinGecko API](https://www.coingecko.com/en/api).
+
+## Cloudflare dashboard
+
+[Equinox Index](https://equinox.ansht.in) reads the four markets from the existing reporter at `api.ansht.in`. The Worker evaluates exclusions and bad prints with the same index code. It drops history at the 24-hour boundary and sends no user parameters to the reporter. [Sample replay](https://equinox.ansht.in/sample/?symbol=SPACEX&inject=spacex-bstocks-tokenized-stock:1.45) uses invented data and a fixed clock. The terminal link opens the existing Solana devnet app.
+
+Run from `services/index` with Node 24 and the repository dependencies installed. The scoped config targets only `longtail-equinox`. It has no secrets or signing credentials.
+
+```sh
+npm test
+../../node_modules/.bin/wrangler deploy --config wrangler.json --dry-run
+../../node_modules/.bin/wrangler deploy --config wrangler.json
+```
