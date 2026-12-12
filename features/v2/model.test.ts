@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { NO_MARKET, type BookPage, type PriceSlot, type Receipt, type UserAccount, type WithdrawTicket } from "@/clients/equinox-v2/src";
 import {
   accountSummary, ASK, BID, bookSide, candlesFromPoints, windowStats, initialMarginBps, lotsFromShares, shortAddress, marketStatus, myOrders, orderProblem, positionViews, priceFromUsd, priceUsd, sharesOf, topOfBook,
+  marketLimit, orderMargin, previewOrder, usdcAtoms,
 } from "./model";
 
 const SCALE = 10_000; // one lot = 0.01 share; $76.84 per share = 768,400 atoms per lot
@@ -28,6 +29,43 @@ describe("units", () => {
     expect(priceFromUsd(0.001, SCALE, 100n)).toBeNull(); // below one tick
   });
 
+  it("rounds prices toward the safe side of the stated limit", () => {
+    expect(priceFromUsd("76.849999999999", SCALE, 100n, BID)).toBe(768_400n);
+    expect(priceFromUsd("76.840000000001", SCALE, 100n, ASK)).toBe(768_500n);
+    expect(priceFromUsd("76.84", SCALE, 100n, ASK)).toBe(768_400n);
+    expect(lotsFromShares("0.00999", SCALE, 1n)).toBeNull();
+    expect(lotsFromShares("0.01999", SCALE, 1n)).toBe(1n);
+  });
+
+  it("keeps the IOC within each slippage preset for irregular ticks", () => {
+    for (const [bps, bid, ask] of [[10, 12355n, 12335n], [50, 12405n, 12285n], [100, 12465n, 12225n]] as const) {
+      expect(marketLimit(12345n, BID, 5n, bps)).toBe(bid);
+      expect(marketLimit(12345n, ASK, 5n, bps)).toBe(ask);
+    }
+    expect(marketLimit(100n, ASK, 100n, 100)).toBe(100n);
+    expect(marketLimit(100n, BID, 100n, 100)).toBe(100n);
+    expect(marketLimit(undefined, BID, 100n, 100)).toBeNull();
+    expect(marketLimit(100n, ASK, 3n, 10)).toBeNull();
+    expect(marketLimit(100n, BID, 0n, 10)).toBeNull();
+    for (const bps of [-10, 0.5, 101, Infinity]) expect(marketLimit(100n, BID, 1n, bps)).toBeNull();
+    expect(marketLimit(2n ** 63n - 1n, BID, 1n, 100)).toBeNull();
+  });
+
+  it("parses USDC atoms exactly and rejects invalid or oversized fields", () => {
+    expect(usdcAtoms("1.000001")).toBe(1_000_001n);
+    expect(usdcAtoms(".1")).toBe(100_000n);
+    expect(usdcAtoms("0.0000009")).toBeNull();
+    for (const value of ["1e308", "9999999999999999999", "-1", "0", "NaN", "Infinity", ".", ""]) {
+      expect(usdcAtoms(value)).toBeNull();
+      expect(lotsFromShares(value, SCALE, 1n)).toBeNull();
+      expect(priceFromUsd(value, SCALE, 1n)).toBeNull();
+    }
+    expect(lotsFromShares("1", SCALE, 0n)).toBeNull();
+    expect(lotsFromShares("1", -1, 1n)).toBeNull();
+    expect(priceFromUsd("1", SCALE, 0n)).toBeNull();
+    expect(priceFromUsd("1", -1, 1n)).toBeNull();
+  });
+
   it("turns shares into lots and back", () => {
     expect(lotsFromShares(1, SCALE, 1n)).toBe(100n);
     expect(lotsFromShares(0.25, SCALE, 1n)).toBe(25n);
@@ -48,6 +86,29 @@ describe("order book", () => {
     const bids = bookSide(pages, BID, 3, alice);
     expect(bids.map((l) => [l.price, l.quantity, l.orders, l.mine])).toEqual([[768_000n, 40n, 2, 10n], [767_000n, 5n, 1, 0n]]);
     expect(bookSide(pages, ASK, 3).map((l) => l.price)).toEqual([768_500n, 769_000n]);
+  });
+
+  it("previews partial fills at maker prices inside the limit in each direction", () => {
+    const asks = bookSide(pages, ASK, 3);
+    expect(previewOrder(asks, BID, 769_000n, 12n, null)).toEqual({ filled: 9n, remaining: 3n, quote: 6_920_000n, error: null });
+    expect(previewOrder(asks, BID, 768_900n, 12n, null)).toEqual({ filled: 2n, remaining: 10n, quote: 1_537_000n, error: null });
+    expect(previewOrder(bookSide(pages, BID, 3), ASK, 768_000n, 42n, null)).toEqual({ filled: 40n, remaining: 2n, quote: 30_720_000n, error: null });
+  });
+
+  it("refuses a crossing post-only and rolls back earlier fills on self-trade", () => {
+    const bids = bookSide(pages, BID, 3, alice);
+    expect(previewOrder(bids, ASK, 768_000n, 1n, alice, true).error).toMatch(/post-only/);
+    expect(previewOrder(bids, ASK, 768_100n, 1n, alice, true)).toEqual({ filled: 0n, remaining: 1n, quote: 0n, error: null });
+    expect(previewOrder(bids, ASK, 768_000n, 30n, alice).filled).toBe(30n);
+    expect(previewOrder(bids, ASK, 768_000n, 31n, alice)).toEqual({ filled: 0n, remaining: 31n, quote: 0n, error: expect.stringMatching(/own order/) });
+  });
+
+  it("uses FIFO across pages and stops after eight makers at one price", () => {
+    const asks = bookSide([
+      page(ASK, 3, [order(500n, 4n, alice, 9n)]),
+      page(ASK, 3, Array.from({ length: 8 }, (_, i) => order(500n, 1n, bob, BigInt(i + 1)))),
+    ], ASK, 3);
+    expect(previewOrder(asks, BID, 500n, 10n, alice)).toEqual({ filled: 8n, remaining: 2n, quote: 4_000n, error: null });
   });
 
   it("reports the top of book", () => {
@@ -128,6 +189,22 @@ describe("order checks", () => {
   it("lets a reducing order through without margin, including in reduce-only", () => {
     expect(orderProblem({ ...base, side: ASK, position: 100n, free: 0n, status: "reduce-only" })).toBeNull();
     expect(orderProblem({ ...base, status: "reduce-only" })).toBe("This market is reduce-only right now.");
+  });
+  it("checks oversize reductions, both ways, before any signed quantity is clipped", () => {
+    for (const position of [-99n, 99n]) {
+      const side = position < 0n ? BID : ASK;
+      expect(orderProblem({ ...base, side, position, status: "reduce-only" })).toMatch(/exceeds your position/);
+    }
+    expect(orderProblem({ ...base, quantity: -1n })).toMatch(/size/);
+    expect(orderProblem({ ...base, quantity: 2n ** 62n })).toMatch(/range/);
+  });
+  it("accounts for reversals, resting reserves and canceled IOC lots", () => {
+    const short = { ...base, position: -40n, free: 0n };
+    expect(orderProblem(short)).toMatch(/collateral/); // 40 short becomes 60 long
+    expect(orderProblem({ ...short, filled: 80n })).toBeNull();
+    expect(orderProblem({ ...short, filled: 0n, resting: 100n })).toMatch(/collateral/);
+    expect(orderMargin({ ...base, filled: 5n })).toBe(384_200n);
+    expect(orderMargin({ ...short, filled: 40n, resting: 60n })).toBe(1_536_800n);
   });
   it("asks for missing fields and refuses locked or halted markets", () => {
     expect(orderProblem({ ...base, status: "no-price" })).toBe("Waiting for an index price.");

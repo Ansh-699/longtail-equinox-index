@@ -6,11 +6,12 @@
   </picture>
 </p>
 
-<h1 align="center">Equinox</h1>
+<h1 align="center">Equinox Index</h1>
 
 <p align="center">
-  Perpetual futures on tokenized assets at rollup speed.<br>
-  Orders match in a <b>MagicBlock</b> Ephemeral Rollup, prices are verified on <b>Solana</b>, and USDC never leaves the Solana vault.
+  <b>CoinGecko Long Tail · Trading track</b><br>
+  Several issuers sell tokens for the same company. Equinox rejects stale prices and outliers, then uses a capped, volume-weighted median to price four perpetual markets on Solana devnet.<br>
+  <a href="https://api.ansht.in/index?symbol=SPACEX">Inspect the SpaceX issuers</a> · <a href="https://equinox.ansht.workers.dev/v2">Trade with test USDC</a>
 </p>
 
 <p align="center">
@@ -61,11 +62,32 @@ Measured on the live site on 8 Dec 2026 with a brand-new wallet
 A commit costs 0.001 SOL per account after its first 25 (measured); the
 numbers and how they were taken are in [`docs/v2/cost.md`](docs/v2/cost.md).
 
+## Review a v2 order before signing
+
+The order ticket and Close use the same maximum slippage setting. Choose 0.1%, 0.5% or 1% (default). Price limits round inward to the market tick. Market orders show the projected fill, average price and amount left unfilled across the visible order book. The preview checks for self-trades, crossed post-only orders, stale reads and reduce-only limits. Switching markets clears the draft. The estimates exclude fees, funding and changes to the book after the preview.
+
+## Explore the updated dashboard
+
+The private build lets you test a bad print and missing issuers together. Exclude three listed SpaceX feeds, check the quorum warning, then restore one feed. Move through the price history with the arrow keys or switch between one, six and 24 hours. The replay URL preserves the experiment. It leaves the reporter’s prices and history unchanged.
+
+[Desktop](docs/screenshots/05-sample-index.png) · [Rejected quote](docs/screenshots/06-sample-replay.png) · [Mobile](docs/screenshots/07-sample-mobile.png). These screenshots use invented prices. The hosted version remains unchanged.
+
+## Three-minute demo
+
+[Watch Equinox Index](docs/equinox-index.mp4) · [English captions](docs/equinox-index.srt)
+
+The walkthrough shows the earlier interface with synthetic narration. The terminal and paid withdrawal came from the deployed devnet app. The dashboard replay uses the local UI with the live API.
+
+[Try the index offline](services/index/README.md#try-a-replay-offline) with Node 24.10 or later. Run `npm run demo --prefix services/index` and open the [SpaceX replay](http://127.0.0.1:8791/sample/?symbol=SPACEX&inject=spacex-bstocks-tokenized-stock:1.45). This uses invented quotes and never connects to a wallet.
+
 ## Screenshots
 
 | The v2 terminal, priced by the index | The index: every issuer, its weight and what was left out |
 |---|---|
-| ![Equinox v2 terminal on ANTHROPIC-PERP](docs/screenshots/01-terminal.png) | ![Equinox Index dashboard for SpaceX](docs/screenshots/02-index.png) |
+| ![Equinox v2 terminal on SPACEX-PERP](docs/screenshots/01-terminal.png) | ![Equinox Index dashboard for SpaceX](docs/screenshots/02-index.png) |
+| ![A 45% higher bStocks price rejected in the replay](docs/screenshots/03-replay.png) | ![Activity after a one-click order, cancellation and paid withdrawal](docs/screenshots/04-activity.png) |
+
+[Replay a bad print in the API](https://api.ansht.in/v1/index/SPACEX?inject=spacex-bstocks-tokenized-stock:1.45). The replay changes only your view. On 12 Dec 2026 the deployed v2 browser check opened a new account with faucet funds, deposited 200 test USDC, traded Anthropic, placed and cancelled a one-click order without a wallet prompt and verified payment of 25 test USDC on Solana devnet.
 
 ## How CoinGecko API is used
 
@@ -83,7 +105,7 @@ price.
 - The key stays server-side, travels only in its header and is never logged.
   Polling defaults keep each plan inside its quota.
 - Chart history is kept in memory for 24 hours at most.
-- Every page and response that shows the data carries "Data by CoinGecko API".
+- Every page and response that shows the data carries "Powered by CoinGecko".
 
 Setup, the maths and the HTTP routes are in
 [`services/index/README.md`](services/index/README.md); copy
@@ -101,6 +123,7 @@ Setup, the maths and the HTTP routes are in
 - The keeper posts the index into the rollup's price board. The program caps
   each move, refuses stale or wide prices, and turns orders reduce-only when
   the price is old.
+- The v2 checkpoint currently commits its price board. Mainnet settlement needs an independent source or an agreement covering storage and redistribution of the index.
 - One-click trading is a session key account on Solana that can place and
   cancel orders and can never withdraw.
 

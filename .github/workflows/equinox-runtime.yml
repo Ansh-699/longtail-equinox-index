@@ -7,6 +7,12 @@ on:
       - "programs/equinox/**"
       - "programs/equinox-v2/**"
       - "clients/equinox-v2/**"
+      - "features/v2/**"
+      - "services/index/**"
+      - "scripts/e2e/index.mts"
+      - "services/keeper-v2/**"
+      - "Cargo.lock"
+      - "package-lock.json"
       - "toolchain/**"
       - "scripts/install-equinox-toolchain.sh"
       - "scripts/verify-sbf-artifact.py"
@@ -80,6 +86,9 @@ jobs:
       - name: Install the pinned Agave toolchain
         run: bash scripts/install-equinox-toolchain.sh
 
+      - name: Cross-issuer index and replay
+        run: npm test --prefix services/index
+
       - name: Host tests (unit and MagicBlock encodings)
         run: cargo test -p equinox-v2
 
@@ -92,4 +101,7 @@ jobs:
       - name: TypeScript client and keeper against the fixtures
         run: |
           npm ci
-          npx vitest run clients/equinox-v2 services/keeper-v2
+          npx vitest run clients/equinox-v2 services/keeper-v2 features/v2
+
+      - name: Check the offline index replay in Chrome
+        run: node scripts/e2e/index.mts

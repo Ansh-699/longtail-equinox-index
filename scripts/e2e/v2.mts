@@ -10,6 +10,10 @@ import { launch } from "./harness.mts";
 const L1 = new Connection("https://rpc.magicblock.app/devnet", "confirmed");
 const wallet = Keypair.generate();
 const { page, prompts, step, connect, close } = await launch(wallet);
+// Set CAPTURE_DIR to an existing directory to save the successful demo steps.
+const capture = async (name: string) => {
+  if (process.env.CAPTURE_DIR) await page.screenshot({ path: `${process.env.CAPTURE_DIR}/${name}.png`, animations: "disabled" });
+};
 const stat = (label: string) => page.locator(`[data-stat="${label}"] span`).nth(1);
 const dollars = async (label: string) => Number((await stat(label).innerText()).replace(/[$,]/g, ""));
 
@@ -33,6 +37,7 @@ try {
   }
   await connect();
   await page.getByText("Wallet SOL").waitFor({ timeout: 60_000 });
+  await capture("wallet");
 
   if (process.env.FUND !== "script") {
     await page.getByRole("button", { name: "Get test funds" }).click();
@@ -52,6 +57,7 @@ try {
   await page.getByLabel("Deposit (L1)").fill("200");
   await page.getByRole("button", { name: "Deposit", exact: true }).click();
   await landed(/Deposit 200 USDC/);
+  await capture("deposit");
 
   await page.getByRole("tab", { name: "Market" }).click();
   await page.getByLabel("Size").fill("0.1");
@@ -59,6 +65,7 @@ try {
   await landed(/Buy 0.1 Anthropic/);
   await page.getByRole("tab", { name: /^Positions/ }).click();
   await page.getByTestId("position-row").filter({ hasText: "Long 0.10" }).waitFor({ timeout: 30_000 });
+  await capture("fill");
   await page.getByTestId("position-row").getByRole("button", { name: "Close" }).click();
   await landed(/Close Anthropic/);
 
@@ -75,9 +82,11 @@ try {
   await landed(/Buy 0.1 Anthropic/);
   await page.getByRole("tab", { name: /^Open orders/ }).click();
   await page.getByTestId("open-order-row").first().waitFor({ timeout: 30_000 });
+  await capture("one-click");
   await page.getByTestId("open-order-row").first().getByRole("button", { name: "Cancel" }).click();
   await landed(/Cancel order/);
   step(`one-click: enabling took ${withSession - beforeSession} prompt(s), the order and cancel took ${prompts.length - withSession}`);
+  if (withSession !== beforeSession + 1) throw new Error("expected one approval for the session");
   if (prompts.length !== withSession) throw new Error("one-click trading still asked the wallet");
   await page.getByTestId("session-control").getByRole("button", { name: "End" }).click();
   await landed(/End one-click trading/);
@@ -86,10 +95,12 @@ try {
   await page.getByLabel(/^Withdraw/).fill("25");
   await page.getByRole("button", { name: "Withdraw", exact: true }).click();
   await landed(/Withdraw 25 USDC/);
+  await capture("request");
   for (const deadline = Date.now() + 120_000; (await dollars("Withdrawn")) < paidBefore + 25; await page.waitForTimeout(1_000)) {
     if (Date.now() > deadline) throw new Error("the withdrawal was not paid on L1 within 2 minutes");
   }
   step(`withdrawal paid on L1; wallet now ${await stat("Wallet USDC").innerText()}, ${(await L1.getBalance(wallet.publicKey)) / 1e9} SOL`);
+  await capture("activity");
   step(`PASS: ${prompts.length} wallet prompts in all (${prompts.join(", ")})`);
 } catch (error) {
   exitCode = 1;

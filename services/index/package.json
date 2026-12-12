@@ -6,6 +6,7 @@
   "type": "module",
   "engines": { "node": ">=24" },
   "scripts": {
+    "demo": "node src/demo.ts",
     "start": "node src/server.ts",
     "test": "node --test \"test/*.test.ts\""
   },

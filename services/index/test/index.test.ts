@@ -4,24 +4,24 @@ import test from "node:test";
 import { computeBasket, computeCompany, type Quotes } from "../src/index.ts";
 
 const baskets = JSON.parse(readFileSync(new URL("../baskets.json", import.meta.url), "utf8"));
-// CoinGecko /simple/price as returned on 2 Dec 2026 at about 19:31 UTC.
-const dec2: Quotes = JSON.parse(readFileSync(new URL("./fixtures/simple-price-2026-12-02.json", import.meta.url), "utf8"));
-const asOf = dec2["spacex-xstocks"].last_updated_at!;
+// Invented prices and volumes in the shape of /simple/price.
+const sample: Quotes = JSON.parse(readFileSync(new URL("./fixtures/simple-price.json", import.meta.url), "utf8"));
+const asOf = sample["spacex-xstocks"].last_updated_at!;
 const now = asOf + 30;
-const copy = (): Quotes => structuredClone(dec2);
+const copy = (): Quotes => structuredClone(sample);
 
-test("the Dec 2 SpaceX basket: six issuers, one price inside their range", () => {
-  const index = computeBasket(baskets.SPACEX.baskets.listed, dec2, now);
+test("the SpaceX basket: six issuers, one price inside their range", () => {
+  const index = computeBasket(baskets.SPACEX.baskets.listed, sample, now);
   assert.equal(index.degraded, false);
   assert.equal(index.issuers.filter((i) => i.used).length, 6);
-  assert.ok(index.price! >= 139.47 && index.price! <= 139.73, `${index.price}`);
-  // Half the range of the used issuers: (139.73 - 139.47) / 2.
+  assert.ok(index.price! >= 149.86 && index.price! <= 150.12, `${index.price}`);
+  // Half the range of the used issuers: (150.12 - 149.86) / 2.
   assert.ok(Math.abs(index.spread - 0.13) < 1e-9, `${index.spread}`);
   assert.equal(index.asOf, asOf);
 });
 
 test("a 45% bad print from one issuer leaves the index unmoved", () => {
-  const clean = computeBasket(baskets.SPACEX.baskets.listed, dec2, now);
+  const clean = computeBasket(baskets.SPACEX.baskets.listed, sample, now);
   const bad = copy();
   bad["spacex-bstocks-tokenized-stock"].usd! *= 1.45; // the largest volume in the basket
   const index = computeBasket(baskets.SPACEX.baskets.listed, bad, now);
@@ -38,7 +38,7 @@ test("a bad print on the low side is rejected too", () => {
   bad["spacex-robinhood-tokenized-stock"].usd! *= 0.55;
   const index = computeBasket(baskets.SPACEX.baskets.listed, bad, now);
   assert.equal(index.issuers.find((i) => i.id === "spacex-robinhood-tokenized-stock")!.used, false);
-  assert.ok(index.price! > 139);
+  assert.ok(index.price! > 149);
 });
 
 test("losing the quorum reports degraded", () => {
@@ -83,22 +83,29 @@ test("one issuer cannot carry the index past its weight cap", () => {
 });
 
 test("chain confidence is the spread, clamped to 0.9% of the price", () => {
-  // OpenAI's wrappers span $743 to $1,031: the true spread is far above the program's 1% limit.
-  const openai = computeBasket(baskets.OPENAI.baskets.locked, dec2, now);
+  // The sample wrappers span $650 to $935: the true spread is far above the program's 1% limit.
+  const openai = computeBasket(baskets.OPENAI.baskets.locked, sample, now);
   assert.equal(openai.degraded, false);
   assert.ok(openai.spread > openai.price! * 0.1);
   assert.ok(Math.abs(openai.confidence - openai.price! * 0.009) < 1e-9);
   assert.ok(openai.confidence < openai.price! / 100);
   // A tight basket posts its own spread.
-  const spacex = computeBasket(baskets.SPACEX.baskets.listed, dec2, now);
+  const spacex = computeBasket(baskets.SPACEX.baskets.listed, sample, now);
   assert.equal(spacex.confidence, spacex.spread);
 });
 
 test("a company reports the listed against locked discount", () => {
-  const anthropic = computeCompany(baskets.ANTHROPIC, dec2, now);
+  const anthropic = computeCompany(baskets.ANTHROPIC, sample, now);
   assert.equal(anthropic.degraded, false);
-  assert.ok(Math.abs(anthropic.price! - 77.52) < 1e-9, `${anthropic.price}`); // Dec 2: still all locked
+  assert.ok(Math.abs(anthropic.price! - 70) < 1e-9, `${anthropic.price}`); // before conversion, still all locked
   assert.ok(anthropic.lockedDiscountPct! < -25 && anthropic.lockedDiscountPct! > -35, `${anthropic.lockedDiscountPct}`);
-  const spacex = computeCompany(baskets.SPACEX, dec2, now);
+  const spacex = computeCompany(baskets.SPACEX, sample, now);
   assert.equal(spacex.price, spacex.baskets.listed.price);
+});
+
+test("an issuer with a future timestamp cannot extend freshness", () => {
+  const quotes = copy();
+  quotes["spacex-xstocks"].last_updated_at = now + 600;
+  const index = computeBasket(baskets.SPACEX.baskets.listed, quotes, now);
+  assert.equal(index.issuers.find((i) => i.id === "spacex-xstocks")!.reason, "future timestamp");
 });

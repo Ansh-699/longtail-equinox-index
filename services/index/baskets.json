@@ -29,7 +29,7 @@
         ]
       }
     },
-    "notes": ["tessera-spacex-tokenized-share (about $541 on Dec 2) is left out: its share-to-token unit is unknown."]
+    "notes": ["The Tessera SpaceX token is excluded because its share-to-token ratio is unknown."]
   },
   "ANTHROPIC": {
     "symbol": "ANTHROPIC-PERP",
@@ -55,7 +55,7 @@
         "quorum": 1,
         "maxAgeS": 3600,
         "issuers": [
-          { "id": "anthropic-prestocks-2", "issuer": "PreStocks", "unit": 1, "unitUnverified": "CoinGecko shows an all-time high of $1,408 against about $76 now: a unit change or a bad print" }
+          { "id": "anthropic-prestocks-2", "issuer": "PreStocks", "unit": 1, "unitUnverified": "An unusually high past price could reflect a unit change or a bad print." }
         ]
       }
     },
@@ -103,6 +103,6 @@
         ]
       }
     },
-    "notes": ["TSLA-PERP is priced by Pyth; this basket is shown beside it for comparison only."]
+    "notes": ["Equinox v2 uses this Tesla basket. The legacy v1 oracle uses Pyth."]
   }
 }

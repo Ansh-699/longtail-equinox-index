@@ -14,7 +14,7 @@ import { computeCompany, type Company, type Quotes } from "./index.ts";
 import { readSnapshot, type Snapshot } from "./onchain.ts";
 
 const MAX_HISTORY_AGE_S = 86_400;
-export const ATTRIBUTION = { text: "Data by CoinGecko API", url: "https://www.coingecko.com/en/api" };
+export const ATTRIBUTION = { text: "Powered by CoinGecko", credit: "Data by CoinGecko API", url: "https://www.coingecko.com/en/api" };
 
 export type State = {
   companies: Record<string, Company>;
@@ -38,10 +38,14 @@ export function findCompany(state: State, symbol: string): [string, Company] | u
 }
 
 /** The index as of `now`, with the chain's price beside it. `inject` multiplies one token's price (replay only). */
-export function view(state: State, key: string, now: number, inject?: { id: string; factor: number }) {
+export function view(state: State, key: string, now: number, inject?: { id: string; factor: number }, omitted: string[] = []) {
   const company = state.companies[key];
   let quotes = state.quotes;
   if (inject && quotes[inject.id]?.usd != null) quotes = { ...quotes, [inject.id]: { ...quotes[inject.id], usd: quotes[inject.id].usd! * inject.factor } };
+  if (omitted.length) {
+    quotes = { ...quotes };
+    for (const id of omitted) delete quotes[id];
+  }
   const index = computeCompany(company, quotes, now);
   const snap = state.onchain[company.symbol];
   return {
@@ -50,19 +54,34 @@ export function view(state: State, key: string, now: number, inject?: { id: stri
     ageS: index.asOf == null ? null : now - index.asOf,
     onchain: snap ? { price: snap.price, confidence: snap.confidence, publishedAt: snap.publishedAt, ageS: now - snap.publishedAt, diffPct: index.price ? (snap.price / index.price - 1) * 100 : null } : null,
     injected: inject ?? null,
+    omitted,
+    rules: Object.fromEntries(Object.entries(company.baskets).map(([name, { quorum, maxAgeS, weightCap }]) =>
+      [name, { quorum, maxAgeS, weightCap }])),
     fetchedAt: state.fetchedAt,
     lastError: state.lastError,
     attribution: ATTRIBUTION,
   };
 }
 
+// Run on reads too. A failed or stalled fetch must not extend the cache.
+function expire(state: State, now: number) {
+  if (state.fetchedAt != null && now - state.fetchedAt >= MAX_HISTORY_AGE_S) {
+    state.quotes = {};
+    state.fetchedAt = null;
+  }
+  for (const points of Object.values(state.history)) {
+    while (points.length && now - points[0].t >= MAX_HISTORY_AGE_S) points.shift();
+  }
+}
+
 function corsOrigin(origin: string | undefined, allowed: string[]): string | null {
   return origin && allowed.includes(origin) ? origin : null;
 }
 
-export function handler(state: State, options: { corsOrigins: string[]; dashboard: string }) {
+export function handler(state: State, options: { corsOrigins: string[]; dashboard: string }, clock = nowS) {
   return (request: IncomingMessage, response: ServerResponse) => {
-    const url = new URL(request.url ?? "/", "http://localhost");
+    const url = URL.parse(request.url ?? "/", "http://localhost");
+    if (!url) return response.writeHead(400).end();
     const origin = corsOrigin(request.headers.origin, options.corsOrigins);
     const send = (status: number, body: unknown, type = "application/json") => {
       const headers: Record<string, string> = { "content-type": type, "cache-control": "no-store", vary: "Origin" };
@@ -75,7 +94,8 @@ export function handler(state: State, options: { corsOrigins: string[]; dashboar
       return response.end();
     }
     if (request.method !== "GET") return send(405, { error: "GET only" });
-    const now = nowS();
+    const now = clock();
+    expire(state, now);
     if (url.pathname === "/" || url.pathname === "/index" || url.pathname === "/index.html") return send(200, options.dashboard, "text/html; charset=utf-8");
     if (url.pathname === "/healthz") {
       const fresh = state.fetchedAt != null && now - state.fetchedAt <= state.pollS * 3 + 30;
@@ -94,14 +114,20 @@ export function handler(state: State, options: { corsOrigins: string[]; dashboar
     const found = match && findCompany(state, match[1]);
     if (!found) return send(404, { error: "unknown symbol", symbols: Object.values(state.companies).map((c) => c.symbol) });
     if (match[2]) return send(200, { symbol: found[1].symbol, points: state.history[found[0]] ?? [], attribution: ATTRIBUTION });
+    // Outage experiments run on a copy. They never enter the history or the reporter feed.
+    const ids = new Set(Object.values(found[1].baskets).flatMap(b => b.issuers.map(i => i.id)));
+    const omitted = [...new Set(url.searchParams.getAll("omit"))];
+    if (omitted.some(id => !ids.has(id))) return send(400, { error: "Choose issuers in this company." });
     const injectParam = url.searchParams.get("inject");
     let inject: { id: string; factor: number } | undefined;
-    if (injectParam) {
-      const [id, factor] = injectParam.split(":");
-      if (!id || !(Number(factor) > 0)) return send(400, { error: "inject must be <coingecko-id>:<factor>, e.g. spacex-xstocks:1.45" });
-      inject = { id, factor: Number(factor) };
+    if (injectParam != null) {
+      const [id, value, extra] = injectParam.split(":");
+      const factor = Number(value);
+      if (!ids.has(id) || omitted.includes(id) || extra != null || !Number.isFinite(factor) || factor <= 0 || !Number.isFinite((state.quotes[id]?.usd ?? 1) * factor))
+        return send(400, { error: "Choose an issuer in this company and a positive multiplier, e.g. spacex-xstocks:1.45" });
+      inject = { id, factor };
     }
-    return send(200, view(state, found[0], now, inject));
+    return send(200, view(state, found[0], now, inject, omitted));
   };
 }
 
@@ -119,13 +145,12 @@ export async function poll(state: State, fetchQuotes: (ids: string[]) => Promise
     state.onchain[symbol] = await readSnapshot(rpcUrl, address).catch(() => state.onchain[symbol] ?? null);
   }));
   const now = nowS();
+  expire(state, now);
   for (const key of Object.keys(state.companies)) {
     const v = view(state, key, now);
     const points = (state.history[key] ??= []);
     points.push({ t: now, price: v.price, spread: v.spread, asOf: v.asOf, degraded: v.degraded, onchain: v.onchain?.price ?? null });
     if (points.length > state.historySize) points.splice(0, points.length - state.historySize);
-    // CoinGecko's terms allow a cache of at most 24 hours.
-    while (points.length && now - points[0].t > MAX_HISTORY_AGE_S) points.shift();
   }
 }
 

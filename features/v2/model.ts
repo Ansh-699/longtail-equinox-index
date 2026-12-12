@@ -36,26 +36,54 @@ export const priceUsd = (price: bigint, scale: number): number => Number(price) 
 /** A size in lots as shares. */
 export const sharesOf = (lots: bigint, scale: number): number => (Number(lots) * scale) / ATOMS_PER_USDC;
 
-/** Dollars per share, rounded down to an on-chain tick; null when it is not a positive price. */
-export function priceFromUsd(dollars: number, scale: number, tick: bigint): bigint | null {
-  if (!Number.isFinite(dollars) || dollars <= 0) return null;
-  const raw = BigInt(Math.round(dollars * scale));
-  const rounded = (raw / tick) * tick;
-  return rounded > 0n ? rounded : null;
+const MAX_I64 = (1n << 63n) - 1n;
+const positiveI64 = (value: bigint) => value > 0n && value <= MAX_I64 ? value : null;
+
+/** Parse text before any floating-point conversion, including halfway ticks. */
+function decimal(text: string | number) {
+  const match = /^(?=\d|\.\d)(\d{0,19})(?:\.(\d{0,12}))?$/.exec(String(text).trim());
+  if (!match) return null;
+  const fraction = match[2] ?? "";
+  return { units: BigInt(match[1] + fraction), divisor: 10n ** BigInt(fraction.length) };
 }
 
-/** Shares to whole lots (a multiple of the market's lot size), or null when it rounds to nothing. */
-export function lotsFromShares(shares: number, scale: number, lot: bigint): bigint | null {
-  if (!Number.isFinite(shares) || shares <= 0) return null;
-  const raw = BigInt(Math.round((shares * ATOMS_PER_USDC) / scale));
-  const rounded = (raw / lot) * lot;
-  return rounded > 0n ? rounded : null;
+export function usdcAtoms(text: string) {
+  const parsed = decimal(text);
+  if (!parsed || parsed.divisor > BigInt(ATOMS_PER_USDC)) return null;
+  return positiveI64(parsed.units * BigInt(ATOMS_PER_USDC) / parsed.divisor);
+}
+
+/** Round inward. Never pay above the buyer's maximum or sell below the seller's minimum. */
+function tickLimit(units: bigint, divisor: bigint, tick: bigint, side: number) {
+  if (units <= 0n || tick <= 0n || (side !== BID && side !== ASK)) return null;
+  const step = tick * divisor;
+  return positiveI64(((units + (side === ASK ? step - 1n : 0n)) / step) * tick);
+}
+
+export function priceFromUsd(dollars: number | string, scale: number, tick: bigint, side = BID): bigint | null {
+  const parsed = decimal(dollars);
+  if (!parsed || !Number.isSafeInteger(scale) || scale < 1) return null;
+  return tickLimit(parsed.units * BigInt(scale), parsed.divisor, tick, side);
+}
+
+export function marketLimit(touch: bigint | undefined, side: number, tick: bigint, slippageBps: number) {
+  if (!touch || touch <= 0n || tick <= 0n || touch % tick || !Number.isInteger(slippageBps) || slippageBps < 0 || slippageBps > 100) return null;
+  return tickLimit(touch * (BPS + BigInt(side === BID ? slippageBps : -slippageBps)), BPS, tick, side);
+}
+
+/** Only whole lots. A fractional remainder never increases the signed quantity. */
+export function lotsFromShares(shares: number | string, scale: number, lot: bigint): bigint | null {
+  const parsed = decimal(shares);
+  if (!parsed || !Number.isSafeInteger(scale) || scale < 1 || lot <= 0n) return null;
+  return positiveI64(parsed.units * BigInt(ATOMS_PER_USDC) / (parsed.divisor * BigInt(scale) * lot) * lot);
 }
 
 export interface Level {
   price: bigint;
   quantity: bigint;
   orders: number;
+  /** FIFO within a price, including orders on different pages. */
+  queue: BookOrder[];
   /** Lots of this level that belong to the viewer. */
   mine: bigint;
 }
@@ -68,14 +96,35 @@ function liveOrders(pages: readonly BookPage[], side: number, epoch: number): Bo
 /** Price levels, best first: asks ascending, bids descending. */
 export function bookSide(pages: readonly BookPage[], side: number, epoch: number, owner?: string): Level[] {
   const levels = new Map<bigint, Level>();
-  for (const o of liveOrders(pages, side, epoch)) {
-    const level = levels.get(o.price) ?? { price: o.price, quantity: 0n, orders: 0, mine: 0n };
+  for (const o of liveOrders(pages, side, epoch).sort((a, b) => Number(a.sequence - b.sequence))) {
+    const level = levels.get(o.price) ?? { price: o.price, quantity: 0n, orders: 0, queue: [], mine: 0n };
     level.quantity += o.quantity;
+    level.queue.push(o);
     level.orders += 1;
     if (owner && o.owner === owner) level.mine += o.quantity;
     levels.set(o.price, level);
   }
   return [...levels.values()].sort((a, b) => (side === ASK ? Number(a.price - b.price) : Number(b.price - a.price)));
+}
+
+/** Mirror trade::place_order with STP_ABORT. A refusal rolls back every fill. */
+export function previewOrder(opposite: readonly Level[], side: number, limit: bigint, quantity: bigint, owner: string | null, postOnly = false) {
+  let remaining = quantity, quote = 0n, fills = 0;
+  const refused = (error: string) => ({ filled: 0n, quote: 0n, remaining: quantity, error });
+  book: for (const level of opposite) {
+    if (side === BID ? level.price > limit : level.price < limit) break;
+    if (postOnly) return refused("This post-only order would cross the book. Adjust the limit.");
+    for (const maker of level.queue) {
+      if (maker.owner === owner) return refused("This would trade with your own order. Cancel it first or reduce the size.");
+      const take = remaining < maker.quantity ? remaining : maker.quantity;
+      quote += take * level.price;
+      remaining -= take;
+      // The program stops after eight maker fills, even within a single level.
+      fills++;
+      if (remaining === 0n || fills === 8) break book;
+    }
+  }
+  return { filled: quantity - remaining, quote, remaining, error: null };
 }
 
 export interface MyOrder extends BookOrder { side: number }
@@ -195,6 +244,22 @@ export interface OrderInput {
   /** Signed lots the account already holds in this market. */
   position: bigint;
   status: MarketStatus["state"];
+  /** Expected lots executed. An IOC may leave part unfilled. */
+  filled?: bigint;
+  /** Lots that would rest on the book after matching a limit order. */
+  resting?: bigint;
+}
+
+/** Additional initial margin, including reserves on any unfilled limit order. */
+export function orderMargin(o: OrderInput) {
+  if (!o.price || !o.quantity) return null;
+  const resting = o.resting ?? 0n;
+  const filled = o.filled ?? o.quantity - resting;
+  const after = o.position + (o.side === BID ? filled : -filled);
+  const mark = o.mark ?? o.price;
+  const positionMargin = (base: bigint) => (base < 0n ? -base : base) * mark * o.imrBps / BPS;
+  const extra = positionMargin(after) - positionMargin(o.position) + resting * o.price * o.imrBps / BPS;
+  return extra > 0n ? extra : 0n;
 }
 
 /** A reason the order should not be sent, or null. The program has the final say. */
@@ -202,13 +267,17 @@ export function orderProblem(o: OrderInput): string | null {
   if (o.status === "halted") return "This market is halted.";
   if (o.status === "no-price") return "Waiting for an index price.";
   if (o.status === "locked") return "A checkpoint is running; try again in a moment.";
-  if (o.price === null) return "Enter a price.";
-  if (o.quantity === null) return "Enter a size.";
+  if (o.price === null || !positiveI64(o.price)) return "Enter a price.";
+  if (o.quantity === null || !positiveI64(o.quantity)) return "Enter a size.";
+  if (o.side !== BID && o.side !== ASK) return "Choose a direction.";
+  if (o.quantity * o.price > MAX_I64) return "Order value exceeds the supported range.";
   const delta = o.side === BID ? o.quantity : -o.quantity;
   const reducing = (o.position > 0n && delta < 0n) || (o.position < 0n && delta > 0n);
   if (o.status === "reduce-only" && !reducing) return "This market is reduce-only right now.";
-  if (reducing) return null;
-  const required = (o.quantity * o.price * o.imrBps) / BPS;
+  const held = o.position < 0n ? -o.position : o.position;
+  // The program clips an oversized reduction. Ask for the exact size before signing.
+  if (o.status === "reduce-only" && o.quantity > held) return "Reduce-only size exceeds your position.";
+  const required = orderMargin(o) ?? 0n;
   if (required > o.free) return `Needs about $${usd(required).toFixed(2)} of free collateral.`;
   return null;
 }

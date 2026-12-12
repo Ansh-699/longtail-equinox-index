@@ -5,47 +5,105 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Equinox Index</title>
 <style>
-  :root { color-scheme: dark; --bg: #0b0d10; --panel: #12161b; --line: #222a33; --text: #e6e9ee; --dim: #8a94a3; --up: #3ecf8e; --down: #f2685c; --warn: #f2b84b; }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
-  header, main, footer { max-width: 1120px; margin: 0 auto; padding: 16px 20px; }
-  header { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
-  h1 { font-size: 20px; margin: 0; letter-spacing: .02em; }
-  .dim { color: var(--dim); }
-  .num { font-variant-numeric: tabular-nums; }
-  nav { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
-  nav button { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 12px; cursor: pointer; font: inherit; }
-  nav button[aria-pressed="true"] { border-color: var(--text); }
-  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
-  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
-  .card .label { color: var(--dim); font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
-  .card .value { font-size: 28px; margin-top: 2px; }
-  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; border: 1px solid currentColor; }
-  .ok { color: var(--up); } .bad { color: var(--down); } .warn { color: var(--warn); }
-  table { width: 100%; border-collapse: collapse; }
-  th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-  th:first-child, td:first-child { text-align: left; }
-  th { color: var(--dim); font-weight: 500; font-size: 12px; }
-  tr.unused td { color: var(--dim); }
-  h2 { font-size: 15px; margin: 0 0 10px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
-  svg { width: 100%; height: 120px; display: block; }
-  .attr { font-size: 12px; color: var(--dim); margin-top: 8px; }
-  a { color: var(--text); }
-  .replay { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .replay select, .replay input { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font: inherit; }
-  .replay button { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 10px; cursor: pointer; font: inherit; }
+  :root { color-scheme:dark; --bg:#0d1117; --panel:#131922; --line:#26303d; --text:#f0f4fa; --dim:#a3afc2; --up:#68e2bb; --down:#ff9586; --warn:#f6c574; --blue:#90baff }
+  * { box-sizing:border-box }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.5 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif; font-variant-numeric:tabular-nums }
+  header, main, footer { width:min(1176px,93%); margin:auto }
+  header, .row, nav, .ranges { display:flex; gap:12px; align-items:center; flex-wrap:wrap }
+  header { padding:21px 0; border-bottom:1px solid var(--line) }
+  h1, h2, h3, p { margin:0 }
+  h1 { display:flex; align-items:center; gap:10px; font-size:20px; letter-spacing:-.04em; font-weight:600 }
+  h2 { font-size:22px; letter-spacing:-.04em; font-weight:600 }
+  h3 { font-size:16px; letter-spacing:-.02em; font-weight:580 }
+  header span, .attr, .rule, .caption { font-size:12px }
+  nav { margin-left:auto; gap:4px }
+  button, select, input { color:var(--text); background:var(--bg); font:inherit; font-size:13px; border:1px solid var(--line); padding:9px 12px; border-radius:7px; min-width:0; max-width:100% }
+  button, select { cursor:pointer }
+  button { white-space:nowrap; font-weight:550 }
+  nav button,.ranges button { border-color:transparent; background:none; color:var(--dim) }
+  nav button[aria-pressed=true], .ranges button[aria-pressed=true] { background:#23344b; color:#bad6ff }
+  button:enabled:hover { border-color:var(--blue); color:var(--blue) }
+  button:disabled { opacity:.55; cursor:not-allowed }
+  :focus-visible { outline:2px solid var(--blue); outline-offset:3px }
+  .dim, .attr, a, .rule, .caption, th { color:var(--dim) }
+  a { text-underline-offset:3px }
+  .ok { color:var(--up) } .bad { color:var(--down) } .warn { color:var(--warn) }
+  .badge { font-size:12px; padding:3px 9px; background:#21332f; border-radius:5px }
+  .badge.bad, .badge.warn { background:#372e23 }
+  .row { justify-content:space-between }
+  main { padding:24px 0 8px; display:grid; grid-template-columns:minmax(0,1fr); gap:18px }
+  .grid { display:grid; gap:18px; grid-template-columns:minmax(0,2.1fr) minmax(305px,1fr) }
+  section { min-width:0; border:1px solid var(--line); border-radius:14px; background:var(--panel); padding:22px }
+  .price { font-size:clamp(32px,4vw,46px); font-weight:560; letter-spacing:-.05em; line-height:1.25 }
+  .ranges { gap:2px }
+  .ranges button { padding:5px 10px }
+  .chart { display:block; position:relative; margin:12px 0; padding-right:70px; color:var(--dim); cursor:crosshair }
+  .chart svg { width:100%; height:188px; display:block; overflow:visible }
+  .chart .axis { position:absolute; right:0; font-size:11px; transform:translateY(-50%) }
+  #cursor { position:absolute; top:0; bottom:0; border-left:1px dashed var(--dim); pointer-events:none; visibility:hidden }
+  .chart:hover #cursor,.chart:focus #cursor { visibility:visible }
+  .cards { margin-top:16px; padding-top:16px; border-top:1px solid var(--line); display:flex; flex-wrap:wrap; justify-content:space-between; gap:12px }
+  .label { color:var(--dim); font-size:12px }
+  .value { font-size:18px; font-weight:550 }
+  .lab { display:grid; align-content:start; gap:14px }
+  .lab label { display:grid; gap:5px; color:var(--dim); font-size:13px }
+  .lab select { width:100% }
+  .lab .actions { display:grid; grid-template-columns:1fr 1fr; gap:10px }
+  #inject { background:var(--blue); color:#0e1d32; border-color:transparent }
+  #inject:hover { background:#abccff }
+  .result { display:grid; gap:7px; padding-top:12px; border-top:1px solid var(--line); font-size:13px }
+  .basket { padding-bottom:14px }
+  .scroll { overflow:auto; margin:12px 0 6px }
+  table { width:100%; border-collapse:collapse; font-size:13px }
+  th,td { white-space:nowrap; text-align:right; padding:10px 8px; border-bottom:1px solid var(--line) }
+  tr:last-child td { border:0 }
+  th { font-weight:500; font-size:12px }
+  th:first-child,td:first-child { text-align:left; padding-left:0; font-weight:560 }
+  .weight { display:inline-block; width:70px; height:5px; background:#303a49; border-radius:5px; vertical-align:middle; margin-right:10px }
+  .weight i { display:block; height:100%; border-radius:inherit; background:var(--blue) }
+  .unused td { color:var(--dim) }
+  td button { font-size:12px; padding:5px 9px; background:transparent; color:var(--dim) }
+  .back { color:var(--blue) }
+  .attr { margin-top:10px }
+  footer { padding:10px 0 36px }
+  @media(max-width:910px) {
+    .grid { grid-template-columns:minmax(0,1fr) }
+    nav { width:100%; margin:0; gap:0; justify-content:space-between }
+    nav button { font-size:12px; padding:8px 7px }
+    .lab { grid-template-columns:minmax(0,1fr) 98px }
+    .lab > :is(h3,p,div) { grid-column:1/-1 }
+    .lab select { height:41px }
+  }
+  @media(max-width:620px) {
+    header { padding:16px 0 10px }
+    main { padding-top:14px; gap:14px }
+    .grid { gap:14px }
+    section { padding:15px }
+    .chart svg { height:138px }
+    .cards { display:grid; grid-template-columns:1fr 1fr }
+    .basket .row, .lab .row { gap:6px }
+    .price { font-size:32px }
+    .ranges button { padding:5px 7px; font-size:12px }
+    th,td { padding-inline:5px; font-size:12px }
+    td button { font-size:11px; padding:6px }
+    .weight { display:none }
+    th:first-child,td:first-child { position:sticky; left:0; background:var(--panel); z-index:1 }
+    nav button { font-size:clamp(10px,3.2vw,12px) }
+    .lab { grid-template-columns:minmax(0,1fr) 82px }
+    .lab input { width:100% }
+  }
 </style>
 </head>
 <body>
 <header>
-  <h1>Equinox Index</h1>
-  <span class="dim">One price per company from every issuer's token</span>
+  <h1><svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true"><path d="M2 15a14 14 0 0 1 28 0Z" fill="#90baff"/><path d="M2 19h28M5 24h22M11 29h10" stroke="#90baff" stroke-width="2.6"/></svg>Equinox Index</h1>
+  <span class="dim">Cross-issuer pricing</span>
   <nav id="tabs" aria-label="Company"></nav>
 </header>
-<main id="main"><p class="dim">Loading…</p></main>
+<main id="main"><p class="dim">Reading issuer prices…</p></main>
 <footer class="attr">
-  Prices: <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Data by CoinGecko API</a>.
-  On-chain: Equinox oracle snapshots on Solana devnet. Refreshes every 15 s.
+  <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Data by CoinGecko API</a>.
+  Solid lines show the index. Dashed lines show the legacy v1 oracle on Solana devnet when available. Refreshes every 15 seconds.
 </footer>
 <script>
 const $ = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content; };
@@ -54,90 +112,212 @@ const usd = (x) => x == null ? "–" : "$" + x.toLocaleString("en-US", { minimum
 const pct = (x, sign = true) => x == null ? "–" : (sign && x > 0 ? "+" : "") + x.toFixed(2) + "%";
 const age = (s) => s == null ? "–" : s < 120 ? `${Math.round(s)} s` : s < 7200 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`;
 const tone = (x, limit) => x == null ? "" : Math.abs(x) <= limit ? "ok" : "warn";
-const ATTR = '<div class="attr"><a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Data by CoinGecko API</a></div>';
+const ATTR = '<div class="attr"><a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Powered by CoinGecko</a></div>';
 
-let selected = new URLSearchParams(location.search).get("symbol") || "SPACEX";
-let replay = null;
+const sample = location.pathname === "/sample/";
+const api = sample ? "/sample/v1/index" : "/v1/index";
+if (sample) {
+  const label = document.querySelector("header span");
+  label.textContent = "Offline demo · invented prices and volumes";
+  label.className = "warn";
+  document.querySelector("footer").textContent = "The sample uses a fixed clock. No wallet, live prices or Solana connection.";
+}
+const params = new URLSearchParams(location.search);
+let selected = (params.get("symbol") || "SPACEX").toUpperCase();
+let replay = params.get("inject");
+let omitted = params.getAll("omit");
+let range = 24;
+let renderId = 0;
+const main = document.getElementById("main");
+const tabs = document.getElementById("tabs");
+const credit = sample ? "" : ATTR;
 
-function card(label, value, extra = "") { return `<div class="card"><div class="label">${label}</div><div class="value num">${value}</div>${extra}</div>`; }
-
-function sparkline(points) {
-  const rows = points.filter((p) => p.price != null);
-  if (rows.length < 2) return '<p class="dim">History builds up as the service polls.</p>';
-  const values = rows.flatMap((p) => [p.price, p.onchain].filter((v) => v != null));
-  const lo = Math.min(...values), hi = Math.max(...values), span = hi - lo || 1;
-  const t0 = rows[0].t, t1 = rows[rows.length - 1].t || t0 + 1;
-  const path = (key) => rows.filter((p) => p[key] != null).map((p, i) => `${i ? "L" : "M"}${((p.t - t0) / (t1 - t0 || 1) * 1000).toFixed(1)},${(110 - (p[key] - lo) / span * 100).toFixed(1)}`).join("");
-  return `<svg viewBox="0 0 1000 120" preserveAspectRatio="none" role="img" aria-label="Index and on-chain price history">
-    <path d="${path("price")}" fill="none" stroke="var(--up)" stroke-width="2" vector-effect="non-scaling-stroke"/>
-    <path d="${path("onchain")}" fill="none" stroke="var(--dim)" stroke-width="1.5" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>
-  </svg><div class="dim">Index (solid) and on-chain price (dashed), ${usd(lo)} to ${usd(hi)}, last ${age(t1 - t0)}.</div>`;
+function choose(symbol, inject, missing = []) {
+  selected = symbol;
+  replay = inject;
+  omitted = missing;
+  const next = new URLSearchParams({ symbol });
+  if (inject) next.set("inject", inject);
+  for (const id of missing) next.append("omit", id);
+  history.replaceState(null, "", "?" + next);
+  refresh();
 }
 
-function basketTable(name, basket, index) {
-  const rows = basket.issuers.map((i) => {
+function card(label, value) {
+  return `<div><div class="label">${label}</div><div class="value">${value}</div></div>`;
+}
+
+const time = t => new Date(t * 1000).toISOString().slice(5,16).replace("T"," ");
+function plot(points) {
+  const chart = document.querySelector("#plot");
+  const end = points.at(-1)?.t;
+  const rows = points.filter(p => p.t >= end - range * 3600);
+  const prices = rows.filter(p => p.price != null);
+  if (prices.length < 2) {
+    chart.innerHTML = '<p class="dim">Waiting for at least two valid observations in this window.</p>';
+    return;
+  }
+  const values = rows.flatMap(p => [p.price,p.onchain].filter(v => v != null));
+  const low = Math.min(...values), high = Math.max(...values);
+  const pad = Math.max((high-low)*0.08, high * 0.0001);
+  const lo = low-pad, hi = high+pad;
+  const start = rows[0].t;
+  const x = p => (p.t-start) / (end-start || 1);
+  // Missing samples break the line so an outage never looks like a trade.
+  const path = key => rows.map((p,i) => p[key] == null ? "" :
+    (rows[i-1]?.[key] == null ? "M" : "L") + (x(p)*1000).toFixed(1) + "," + ((hi-p[key])/(hi-lo)*200).toFixed(1)).join("");
+  const first = prices[0], last = prices.at(-1);
+  const change = 100 * (last.price / first.price - 1);
+  chart.replaceChildren($(`
+    <div class="row caption"><span class="dim">${sample ? "Sample" : "Index"} history · ${age(end-start)}</span>
+      <span class="${change >= 0 ? "ok" : "bad"}">${pct(change)}</span></div>
+    <div class="chart" tabindex="0" role="slider" aria-label="Inspect price history" aria-valuemin="0" aria-valuemax="${prices.length-1}">
+      ${[0,25,50,75,100].map(n => `<span class="axis" style="top:${n}%">${usd(hi-(hi-lo)*n/100)}</span>`).join("")}
+      <svg viewBox="0 0 1000 200" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M0 0H1000M0 50H1000M0 100H1000M0 150H1000M0 200H1000" stroke="var(--line)" stroke-dasharray="4 4"/>
+        <path d="${path("price")}" fill="none" stroke="var(--up)" stroke-linejoin="round" stroke-width="2" vector-effect="non-scaling-stroke"/>
+        <path d="${path("onchain")}" fill="none" stroke="var(--dim)" stroke-width="1.5" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>
+      </svg>
+      <div id="cursor"></div>
+    </div>
+    <div class="row caption"><span class="dim">${time(start)} UTC</span><span id="point"></span></div>`));
+  const area = chart.querySelector(".chart");
+  const svg = area.querySelector("svg");
+  let index;
+  function inspect(i) {
+    index = Math.max(0,Math.min(i,prices.length-1));
+    const p = prices[index];
+    const label = time(p.t) + " UTC · " + usd(p.price) + (p.onchain == null ? "" : " · Oracle " + usd(p.onchain)) + (p.degraded ? " · degraded" : "");
+    area.setAttribute("aria-valuenow", index);
+    area.setAttribute("aria-valuetext", label);
+    chart.querySelector("#cursor").style.left = x(p)*svg.clientWidth + "px";
+    chart.querySelector("#point").textContent = label;
+  }
+  inspect(prices.length-1);
+  area.onpointermove = area.onpointerdown = e => {
+    const pos = (e.clientX-svg.getBoundingClientRect().left) / svg.clientWidth;
+    inspect(prices.reduce((j,p,i) => Math.abs(x(p)-pos)<Math.abs(x(prices[j])-pos) ? i : j,0));
+  };
+  area.onkeydown = e => {
+    const next = {ArrowRight:index+1,ArrowLeft:index-1,Home:0,End:prices.length-1}[e.key];
+    if (typeof next === "number") { e.preventDefault(); inspect(next); }
+  };
+}
+
+function basketTable(basket, rules, index) {
+  const rows = basket.issuers.map(i => {
     const prem = i.price != null && index ? (i.price / index - 1) * 100 : null;
+    const off = omitted.includes(i.id);
+    const weight = (i.weight * 100).toFixed(1);
+    const action = off ? "Restore" : "Exclude";
     return `<tr class="${i.used ? "" : "unused"}">
-      <td>${esc(i.issuer)} <span class="dim">${esc(i.id)}</span>${i.flag ? ` <span class="badge warn" title="${esc(i.flag)}">unit?</span>` : ""}</td>
-      <td class="num">${usd(i.price)}</td>
-      <td class="num ${tone(prem, 0.5)}">${pct(prem)}</td>
-      <td class="num">${i.volume ? "$" + Math.round(i.volume).toLocaleString("en-US") : "–"}</td>
-      <td class="num">${i.used ? (i.weight * 100).toFixed(1) + "%" : "–"}</td>
-      <td class="num">${age(i.ageS)}</td>
-      <td>${i.used ? '<span class="ok">used</span>' : `<span class="bad">${esc(i.reason)}</span>`}</td></tr>`;
+      <td title="${esc(i.id)}">${esc(i.issuer)}${i.flag ? ` <span class="warn" title="${esc(i.flag)}">unit?</span>` : ""}</td>
+      <td>${usd(i.price)}</td>
+      <td><span class="weight"><i style="width:${weight}%"></i></span>${weight}%</td>
+      <td><button data-issuer="${esc(i.id)}" class="${off ? "back" : ""}" aria-label="${action} ${esc(i.issuer)}">${action}</button></td>
+      <td class="${tone(prem,0.5)}">${pct(prem)}</td>
+      <td>${i.volume ? "$" + Math.round(i.volume).toLocaleString("en-US") : "–"}</td>
+      <td>${age(i.ageS)}</td>
+      <td>${i.used ? '<span class="ok">Included</span>' : `<span class="warn">${off ? "Excluded here" : esc(i.reason)}</span>`}</td></tr>`;
   }).join("");
-  return `<section><h2>${esc(basket.label)} <span class="dim">${name}</span>
-      <span class="num">${usd(basket.price)}</span><span class="dim num">spread ±${usd(basket.spread)}</span>
-      ${basket.degraded ? `<span class="badge bad">${esc(basket.reasons.join("; "))}</span>` : ""}</h2>
-    <table><thead><tr><th>Issuer</th><th>Per share</th><th>vs index</th><th>24 h volume</th><th>Weight</th><th>Age</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table>${ATTR}</section>`;
+  const used = basket.issuers.filter(i => i.used).length;
+  return `<section class="basket"><div class="row"><h3>${esc(basket.label)} · ${usd(basket.price)}</h3>
+    <span class="rule">${used} of ${basket.issuers.length} active · minimum ${rules.quorum} · weight cap ${Math.round(100 * rules.weightCap)}% · max age ${age(rules.maxAgeS)}</span></div>
+    ${basket.degraded ? `<p class="bad">${esc(basket.reasons.join(" · "))}</p>` : ""}
+    ${used && used * rules.weightCap < 1 ? '<p class="warn">Too few issuers for the cap. Each gets equal weight.</p>' : ""}
+    <div class="scroll"><table aria-label="${esc(basket.label)}"><thead><tr><th>Issuer</th><th>Per share</th><th>Weight</th><th>Replay</th><th>vs index</th><th>24h volume</th><th>Age</th><th>Status</th></tr></thead><tbody>${rows}</tbody></table></div>${credit}</section>`;
 }
 
-async function render() {
-  const query = replay ? `?inject=${encodeURIComponent(replay)}` : "";
-  const [list, one, past] = await Promise.all([
-    fetch("/v1/index").then((r) => r.json()),
-    fetch(`/v1/index/${selected}${query}`).then((r) => r.json()),
-    fetch(`/v1/index/${selected}/history`).then((r) => r.json()),
-  ]);
-  const tabs = document.getElementById("tabs");
-  tabs.replaceChildren($(list.companies.map((c) => `<button data-key="${esc(c.key)}" aria-pressed="${c.key === one.key}">${esc(c.symbol)}${c.degraded ? " ⚠" : ""}</button>`).join("")));
+async function read(path) {
+  const r = await fetch(api + path, {cache:"no-store",signal:AbortSignal.timeout(10000)});
+  const data = await r.json();
+  if (!r.ok) throw Error(data.error || "Could not read prices.");
+  return data;
+}
+
+async function render(id) {
+  if (!/^[A-Z0-9-]+$/.test(selected)) throw Error("Invalid symbol");
+  const query = new URLSearchParams();
+  if (replay) query.set("inject", replay);
+  for (const issuer of omitted) query.append("omit", issuer);
+  const [list,one,past] = await Promise.all([read(""),read("/"+selected+"?"+query),read("/"+selected+"/history")]);
+  if (id !== renderId) return;
+  const live = list.companies.find(c => c.key === one.key);
+  const active = replay || omitted.length;
+  tabs.replaceChildren($(list.companies.map(c => `<button data-key="${esc(c.key)}" aria-pressed="${c.key === one.key}">${esc(c.key)}</button>`).join("")));
+  const issuers = Object.values(one.baskets).flatMap(b => b.issuers);
+  const changed = issuers.find(i => i.id === one.injected?.id);
+  const draft = main.querySelector("#inject-id");
+  const keep = draft && main.dataset.view === location.search;
+  const focusId = keep && document.activeElement?.id;
+  const issuer = keep ? draft.value : replay?.split(":")[0];
+  const factor = keep ? main.querySelector("#inject-factor").value : replay?.split(":")[1] ?? "1.45";
   const chain = one.onchain;
-  const ids = Object.values(one.baskets).flatMap((b) => b.issuers.map((i) => i.id));
-  const main = document.getElementById("main");
+  const change = live?.price && one.price ? 100*(one.price/live.price - 1) : null;
+  main.dataset.view = location.search;
   main.replaceChildren($(`
-    <section>
-      <h2>${esc(one.name)} <span class="dim">${esc(one.symbol)}</span>
-        ${one.degraded ? `<span class="badge bad">degraded: ${esc(one.reasons.join("; "))}</span>` : '<span class="badge ok">healthy</span>'}
-        ${one.injected ? `<span class="badge warn">replay: ${esc(one.injected.id)} × ${one.injected.factor}</span>` : ""}</h2>
-      <div class="cards">
-        ${card("Index", usd(one.price), `<div class="dim">source: ${esc(one.source)}${one.conversion ? `, ${(one.conversion.weight * 100).toFixed(0)}% ${esc(one.conversion.to)}` : ""}</div>`)}
-        ${card("Spread", `±${usd(one.spread)}`, `<div class="dim">${pct(one.spreadPct, false)} of price</div>`)}
-        ${card("Chain confidence", `±${usd(one.confidence)}`, '<div class="dim">clamped to 0.9%</div>')}
-        ${card("On-chain", usd(chain?.price), `<div class="dim ${tone(chain?.diffPct, 1)}">${chain ? `${pct(chain.diffPct)} vs index, ${age(chain.ageS)} old` : "not listed"}</div>`)}
-        ${card("Data age", age(one.ageS), `<div class="dim">oldest issuer used</div>`)}
-        ${one.lockedDiscountPct != null ? card("Locked vs listed", pct(one.lockedDiscountPct), '<div class="dim">locked claim against listed tokens</div>') : ""}
-      </div>
-      ${one.conversion ? `<p class="dim">Conversion: ${esc(one.conversion.from)} to ${esc(one.conversion.to)}, linear from ${esc(one.conversion.start.slice(0, 10))} to ${esc(one.conversion.end.slice(0, 10))}.</p>` : ""}
-      ${one.notes.map((n) => `<p class="dim">${esc(n)}</p>`).join("")}
-      ${sparkline(past.points)}
-      ${ATTR}
-    </section>
-    ${Object.entries(one.baskets).map(([name, b]) => basketTable(name, b, one.price)).join("")}
-    <section><h2>Replay a bad print</h2>
-      <div class="replay">
-        <select id="inject-id">${ids.map((id) => `<option ${replay?.startsWith(id + ":") ? "selected" : ""}>${esc(id)}</option>`).join("")}</select>
-        <label>× <input id="inject-factor" type="number" step="0.05" min="0.05" value="${replay ? esc(replay.split(":")[1]) : "1.45"}" style="width:6em"></label>
-        <button id="inject">Inject</button><button id="clear">Clear</button>
-        <span class="dim">Recomputes this view with one token's price multiplied; the live index is untouched.</span>
-      </div>
-    </section>`));
-  tabs.querySelectorAll("button").forEach((b) => b.onclick = () => { selected = b.dataset.key; replay = null; window.history.replaceState(null, "", `?symbol=${selected}`); render(); });
-  document.getElementById("inject").onclick = () => { replay = `${document.getElementById("inject-id").value}:${document.getElementById("inject-factor").value}`; render(); };
-  document.getElementById("clear").onclick = () => { replay = null; render(); };
+    <div class="row"><h2>${esc(one.name)} <span class="dim caption">${esc(one.symbol)}</span></h2>
+      ${one.degraded ? `<span class="badge bad">Degraded · ${esc(one.reasons.join(" · "))}</span>` : '<span class="badge ok">Quorum met</span>'}</div>
+    ${one.lastError ? '<p role="alert" class="warn">The last update failed. Check the age of each source.</p>' : ""}
+    <div class="grid">
+      <section>
+        <div class="row"><div><div class="label">${active ? "Replay" : "Index"} price · ${esc(one.source)}</div><div class="price">${usd(one.price)}</div></div>
+          <div class="ranges">${[1,6,24].map(h=>`<button aria-pressed="${range===h}" data-range="${h}">${h}h</button>`).join("")}</div></div>
+        <div id="plot"></div>
+        <div class="cards">
+          ${card("Spread", "±"+usd(one.spread))}
+          ${card("Chain confidence", "±"+usd(one.confidence))}
+          ${card("Oldest quote", age(one.ageS))}
+          ${sample ? "" : card("Legacy oracle", usd(chain?.price))}
+          ${one.lockedDiscountPct == null ? "" : card("Locked vs listed",pct(one.lockedDiscountPct))}
+        </div>${credit}
+      </section>
+      <section class="lab">
+        <h3>Replay a bad print</h3>
+        <p class="dim">Change one quote or exclude feeds below. Only this view changes. History stays intact.</p>
+        <label>Issuer<select id="inject-id">${issuers.map(i => `<option value="${esc(i.id)}" ${issuer === i.id ? "selected" : ""}>${esc(i.issuer)}</option>`).join("")}</select></label>
+        <label>Multiplier<input id="inject-factor" type="number" required step="any" min="0.01" max="100" value="${esc(factor)}"></label>
+        <div class="actions"><button id="inject">Inject</button><button id="clear">Clear</button></div>
+        <div class="result">
+          <div class="row"><span class="dim">${sample ? "Sample" : "Live"} index</span><b>${usd(live?.price)}</b></div>
+          <div class="row"><span class="dim">Replay change</span><b>${active ? pct(change) : "—"}</b></div>
+          ${changed ? `<p class="${changed.used ? "ok" : "warn"}" role="status">${esc(changed.issuer)} · ${usd(changed.price)} · ${changed.used ? (changed.weight*100).toFixed(1)+"% weight" : esc(changed.reason)+" · zero weight"}</p>` : ""}
+          ${omitted.length ? `<p class="warn">${omitted.length} excluded · restore any row to include it again.</p>` : ""}
+        </div>
+      </section>
+    </div>
+    ${Object.entries(one.baskets).map(([name,b]) => basketTable(b,one.rules[name],one.price)).join("")}
+    ${one.conversion ? `<p class="dim">Conversion from ${esc(one.conversion.from)} to ${esc(one.conversion.to)} · ${(100*one.conversion.weight).toFixed(1)}% complete · ${esc(one.conversion.start.slice(0,10))} to ${esc(one.conversion.end.slice(0,10))}</p>` : ""}
+    ${one.notes.map(n=>`<p class="dim">${esc(n)}</p>`).join("")}`));
+  plot(past.points);
+  if (focusId) document.getElementById(focusId)?.focus({preventScroll:true});
+  main.querySelectorAll("[data-range]").forEach(b => b.onclick = () => {
+    range = Number(b.dataset.range);
+    main.querySelectorAll("[data-range]").forEach(el => el.setAttribute("aria-pressed",String(el===b)));
+    plot(past.points);
+  });
+  tabs.querySelectorAll("button").forEach(b => b.onclick = () => choose(b.dataset.key,null));
+  main.querySelectorAll("[data-issuer]").forEach(b => b.onclick = () => {
+    const key = b.dataset.issuer;
+    const next = omitted.includes(key) ? omitted.filter(id => id !== key) : [...omitted,key];
+    choose(one.key, changed?.id === key ? null : replay, next);
+  });
+  document.getElementById("inject").onclick = () => {
+    const factor = document.getElementById("inject-factor");
+    const issuer = document.getElementById("inject-id").value;
+    if (factor.reportValidity()) choose(one.key,issuer+":"+factor.value,omitted.filter(key => key !== issuer));
+  };
+  document.getElementById("clear").onclick = () => choose(one.key,null);
 }
 
-render().catch((e) => document.getElementById("main").replaceChildren($(`<p class="bad">${esc(e.message)}</p>`)));
-setInterval(() => render().catch(() => {}), 15_000);
+function refresh() {
+  const id = ++renderId;
+  render(id).catch(e => {
+    if (id === renderId) main.replaceChildren($(`<p role="alert" class="bad">${esc(e.message)}</p><a href="?symbol=SPACEX">Return to the index</a>`));
+  });
+}
+refresh();
+if (!sample) setInterval(refresh,15000);
 </script>
 </body>
 </html>

@@ -11,8 +11,8 @@ liquidated 484 traders. Equinox delisted SPACEX-PERP in October because its
 only source had no SpaceX token.
 
 This service reads every issuer at once, drops the stale and the outliers, and
-publishes one price with its spread, its age and the issuers it used. Equinox's
-price reporter posts it on chain for SPACEX-PERP.
+publishes one price with its spread, its age and the issuers it used. The v2
+keeper checks all four companies before posting prices on the rollup.
 
 Built from 1 Dec 2026 for the Solana Foundation and CoinGecko hackathons. All
 code under `services/index`, and its use in the market maker, the health check
@@ -39,18 +39,17 @@ program refuses a confidence above 1%), `asOf` (the oldest issuer used),
 dropped.
 
 Anthropic's PreStocks token is a claim on locked shares that converts 1:1 when
-the lockup ends, about 27 May 2027. It trades about 30% below the listed
-tokens. The Anthropic index tracks the locked claim and ramps linearly to the
+the lockup ends, about 27 May 2027. The Anthropic index tracks the locked
+claim and ramps linearly to the
 listed basket over the last 30 days (`conversion` in `baskets.json`). The
 dashboard shows the discount.
 
-OpenAI has five pre-IPO wrappers between about $743 and $1,031. That spread is
+OpenAI has five pre-IPO wrappers. Their spread reflects
 real disagreement about different claims, so the index publishes it instead of
 averaging it away.
 
-Unverified: CoinGecko shows an all-time high of $1,408 for Anthropic PreStocks
-against about $76 now. That is either a unit change or a bad print, so its
-`unit` is flagged in `baskets.json` and on the dashboard.
+An unusually high past price for Anthropic PreStocks could reflect a
+unit change or a bad print. Its `unit` is flagged in `baskets.json` and on the dashboard.
 
 ## How CoinGecko API is used
 
@@ -71,16 +70,25 @@ against about $76 now. That is either a unit change or a bad print, so its
 - 429 and 5xx responses are retried with exponential backoff, honouring
   `Retry-After`. On failure the last prices are kept, they age, and the index
   turns degraded when they pass `maxAgeS`.
+- The in-memory cache expires quotes and history at 24 hours. Expiration
+  runs on reads and after polling, including after failures.
 - Every page and response that shows CoinGecko data carries
-  "Data by CoinGecko API" linked to coingecko.com.
+  "Powered by CoinGecko" linked to coingecko.com.
 
 ## How Solana is used
 
-- Equinox is a perp exchange on Solana devnet with its order book in a
-  MagicBlock rollup. Each market has a 128-byte oracle snapshot on Solana
+[The v2 keeper](../keeper-v2/README.md) reads each configured market from
+this API. It skips degraded, stale or overly wide quotes and sends
+`PostPrice` to the MagicBlock rollup. The program limits each price move.
+A checkpoint currently commits the board to Solana devnet. Data rights
+and independent settlement pricing remain open before real-money use.
+
+The dashboard also shows legacy v1 snapshots for comparison.
+
+- Each v1 market has a 128-byte oracle snapshot on Solana
   (`programs/equinox/src/oracle_snapshot.rs`) that every order and risk check
   reads.
-- The market maker's reporter (`services/market-maker/src/reporter.rs`, source
+- The v1 market maker's reporter (`services/market-maker/src/reporter.rs`, source
   `index`) reads this service and posts the price with `ReportPriceV3`
   (opcode 67). The program caps each move at 0.5% plus 0.1% a second (10% at
   most) and refuses prices older than 10 s or with a confidence above 1%.
@@ -89,7 +97,17 @@ against about $76 now. That is either a unit change or a bad print, so its
   instead of trading on a dead source, and the health check alerts.
 - `src/onchain.ts` reads each market's snapshot over Solana RPC
   (`getAccountInfo`), so the API and dashboard show the index against the
-  price the program trades on.
+  price v1 trades on.
+
+## Try a replay offline
+
+With Node 24.10 or later, run `npm run demo` inside `services/index` and open [the local dashboard](http://127.0.0.1:8791/sample/). All four companies use invented quotes and a fixed clock. Choose SpaceX, pick bStocks and select **Inject** to multiply its price by 1.45. The issuer loses its weight as an outlier. Reload the page to repeat the comparison, then select **Clear**. The sample server listens only on loopback, serves data under `/sample/` and leaves the reporter’s normal price endpoint unavailable.
+
+Use **Exclude** on three of the six listed SpaceX issuers to drop below the four-source minimum. **Restore** adds one back. Each basket shows its own quorum, age cutoff and weight cap. The URL records exclusions and the multiplier. Neither action changes the reporter feed or price history.
+
+The sample chart uses 288 invented five-minute observations with the last value anchored to the quote fixture. Pick a window and use the pointer or focus the chart and press the arrow keys. The live service only displays its own in-memory history.
+
+From the repository root, `node scripts/e2e/index.mts` checks the offline replay and all four companies at desktop and phone widths. It requires `npm ci` and Chrome.
 
 ## Run
 
@@ -113,9 +131,10 @@ maker's host to it, which is where the terminal looks
 |---|---|
 | `GET /v1/index` | every company: price, spread, confidence, asOf, ageS, degraded, on-chain price |
 | `GET /v1/index/:symbol` | one company (`SPACEX` or `SPACEX-PERP`), with both baskets and every issuer |
+| `GET /v1/index/:symbol?omit=<id>&omit=<id>` | Remove selected feeds from this view. An unknown issuer or conflicting injection returns HTTP 400. |
 | `GET /v1/index/:symbol?inject=<id>:<factor>` | the same, with one token's price multiplied: a replayed bad print. The live index is untouched |
 | `GET /v1/index/:symbol/history` | the last `INDEX_HISTORY` polls: index, spread, asOf, degraded, on-chain price |
 | `GET /healthz` | 200 while CoinGecko answered within three polls, else 503 |
-| `GET /`, `GET /index` | the dashboard |
+| `GET /`, `GET /index` | Dashboard. Share a replay with `/index?symbol=SPACEX&inject=spacex-bstocks-tokenized-stock:1.45`. Clear restores live prices. |
 
 Data by [CoinGecko API](https://www.coingecko.com/en/api).

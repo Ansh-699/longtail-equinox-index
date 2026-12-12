@@ -6,10 +6,10 @@ import test from "node:test";
 import { handler, poll, type State } from "../src/server.ts";
 
 const companies = JSON.parse(readFileSync(new URL("../baskets.json", import.meta.url), "utf8"));
-const dec2 = JSON.parse(readFileSync(new URL("./fixtures/simple-price-2026-12-02.json", import.meta.url), "utf8"));
+const sample = JSON.parse(readFileSync(new URL("./fixtures/simple-price.json", import.meta.url), "utf8"));
 const now = Math.floor(Date.now() / 1000);
 // The fixture, re-stamped as fresh.
-const fresh = Object.fromEntries(Object.entries(dec2).map(([id, q]) => [id, { ...(q as object), last_updated_at: now - 20 }]));
+const fresh = Object.fromEntries(Object.entries(sample).map(([id, q]) => [id, { ...(q as object), last_updated_at: now - 20 }]));
 
 async function serve(state: State) {
   const server = createServer(handler(state, { corsOrigins: ["https://equinox.ansht.workers.dev"], dashboard: "<html>dash</html>" }));
@@ -17,7 +17,7 @@ async function serve(state: State) {
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return { base, close: () => new Promise((r) => server.close(r)) };
 }
-const state = (): State => ({ companies, snapshots: {}, quotes: fresh, fetchedAt: now, lastError: null, onchain: { "SPACEX-PERP": { price: 139.5, confidence: 0.1, publishedAt: now - 3, sequence: 1, open: true, authenticated: true } }, history: {}, historySize: 3, pollS: 60 });
+const state = (): State => ({ companies, snapshots: {}, quotes: fresh, fetchedAt: now, lastError: null, onchain: { "SPACEX-PERP": { price: 150.01, confidence: 0.1, publishedAt: now - 3, sequence: 1, open: true, authenticated: true } }, history: {}, historySize: 3, pollS: 60 });
 
 test("GET /v1/index/:symbol returns the index, its spread, age and issuers, with attribution", async () => {
   const { base, close } = await serve(state());
@@ -25,12 +25,13 @@ test("GET /v1/index/:symbol returns the index, its spread, age and issuers, with
     for (const symbol of ["SPACEX", "spacex-perp"]) {
       const body = await (await fetch(`${base}/v1/index/${symbol}`)).json();
       assert.equal(body.symbol, "SPACEX-PERP");
-      assert.ok(body.price > 139 && body.price < 140);
+      assert.ok(body.price > 149 && body.price < 151);
       for (const field of ["confidence", "spread", "asOf", "ageS"]) assert.equal(typeof body[field], "number", field);
       assert.equal(body.degraded, false);
       assert.equal(body.baskets.listed.issuers.length, 6);
       assert.ok(Math.abs(body.onchain.diffPct) < 1);
-      assert.equal(body.attribution.text, "Data by CoinGecko API");
+      assert.equal(body.attribution.text, "Powered by CoinGecko");
+      assert.equal(body.attribution.credit, "Data by CoinGecko API");
     }
     assert.equal((await fetch(`${base}/v1/index/NOPE`)).status, 404);
   } finally { await close(); }
@@ -44,7 +45,7 @@ test("a replayed bad print is rejected and does not touch the live state", async
     const replay = await (await fetch(`${base}/v1/index/SPACEX?inject=spacex-bstocks-tokenized-stock:1.45`)).json();
     assert.ok(Math.abs(replay.price / clean.price - 1) < 0.0005);
     assert.equal(replay.baskets.listed.issuers.find((i: { id: string }) => i.id === "spacex-bstocks-tokenized-stock").used, false);
-    assert.equal(s.quotes["spacex-bstocks-tokenized-stock"].usd, dec2["spacex-bstocks-tokenized-stock"].usd);
+    assert.equal(s.quotes["spacex-bstocks-tokenized-stock"].usd, sample["spacex-bstocks-tokenized-stock"].usd);
     assert.equal((await fetch(`${base}/v1/index/SPACEX?inject=x`)).status, 400);
   } finally { await close(); }
 });
@@ -74,7 +75,7 @@ test("poll keeps the last prices on a failed fetch and caps the history", async 
   assert.equal(s.lastError, "HTTP 429");
   assert.equal(s.quotes, fresh);
   assert.equal(s.history.SPACEX.length, 3);
-  assert.ok(s.history.SPACEX.every((p) => p.price! > 139));
+  assert.ok(s.history.SPACEX.every((p) => p.price! > 149));
 });
 
 test("poll drops history older than 24 hours", async () => {
@@ -86,4 +87,19 @@ test("poll drops history older than 24 hours", async () => {
   await poll(s, async () => fresh, "http://127.0.0.1:9");
   assert.deepEqual(s.history.SPACEX.map((p) => p.price).slice(0, 1), [2]);
   assert.equal(s.history.SPACEX.length, 2);
+});
+
+test("a stalled poll cannot serve expired prices or history", async () => {
+  const s = state();
+  s.fetchedAt = now - 86_400;
+  s.history.SPACEX = [{ t: s.fetchedAt, price: 140, spread: 0, asOf: s.fetchedAt, degraded: false, onchain: null }];
+  const { base, close } = await serve(s);
+  try {
+    assert.deepEqual((await (await fetch(`${base}/v1/index/SPACEX/history`)).json()).points, []);
+    assert.deepEqual(s.quotes, {});
+    assert.equal((await (await fetch(`${base}/v1/index/SPACEX`)).json()).price, null);
+    for (const inject of ["spacex-xstocks:Infinity", "spacex-xstocks:1:2", "anthropic-xstock:2"]) {
+      assert.equal((await fetch(`${base}/v1/index/SPACEX?inject=${inject}`)).status, 400);
+    }
+  } finally { await close(); }
 });

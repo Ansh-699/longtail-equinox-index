@@ -1,0 +1,248 @@
+1
+00:00:00,330 --> 00:00:03,626
+A stock can trade as half
+a dozen different tokens.
+
+2
+00:00:03,626 --> 00:00:06,470
+Which price should a
+perpetual exchange use?
+
+3
+00:00:07,330 --> 00:00:10,625
+A thin pool or a stale
+quote can move one token.
+
+4
+00:00:10,625 --> 00:00:14,470
+If the exchange follows it,
+a trader can get liquidated.
+
+5
+00:00:15,330 --> 00:00:17,749
+Here are six tokens tracking SpaceX.
+
+6
+00:00:17,749 --> 00:00:21,311
+Equinox asks CoinGecko for
+the price, trading volume,
+
+7
+00:00:21,311 --> 00:00:24,470
+and last update from every
+issuer in one batch.
+
+8
+00:00:25,330 --> 00:00:27,193
+Stale quotes drop out first.
+
+9
+00:00:27,193 --> 00:00:32,250
+We cap each remaining issuer's weight,
+then take the volume weighted median.
+
+10
+00:00:33,330 --> 00:00:34,738
+Watch the second row.
+
+11
+00:00:34,738 --> 00:00:37,755
+I'm multiplying just the
+bStocks price by one
+
+12
+00:00:37,755 --> 00:00:40,973
+point four five, without
+changing the live feed.
+
+13
+00:00:42,330 --> 00:00:44,306
+That quote loses its weight.
+
+14
+00:00:44,306 --> 00:00:47,270
+The replay moves the index by three cents.
+
+15
+00:00:47,270 --> 00:00:49,034
+Five issuers still agree.
+
+16
+00:00:50,330 --> 00:00:53,397
+Now let's trade Anthropic
+on the deployed exchange.
+
+17
+00:00:53,397 --> 00:00:55,622
+This account uses a brand new wallet.
+
+18
+00:00:55,622 --> 00:00:59,470
+The faucet supplies a thousand
+test dollars and some devnet Sol.
+
+19
+00:01:00,330 --> 00:01:05,406
+I open one cross margin account and deposit
+two hundred test dollars on Solana.
+
+20
+00:01:05,406 --> 00:01:08,811
+The tokens stay in the
+program's vault while I trade.
+
+21
+00:01:10,330 --> 00:01:14,357
+The order crosses a live book on
+a MagicBlock ephemeral rollup.
+
+22
+00:01:14,357 --> 00:01:16,019
+Here is the long position.
+
+23
+00:01:16,019 --> 00:01:19,470
+The buy took two hundred and
+forty three milliseconds.
+
+24
+00:01:20,330 --> 00:01:24,337
+I close the position, then approve
+a short lived trading key.
+
+25
+00:01:24,337 --> 00:01:26,243
+That takes one wallet prompt.
+
+26
+00:01:26,243 --> 00:01:28,608
+The key can place and cancel orders.
+
+27
+00:01:30,330 --> 00:01:32,587
+Here is a resting order below the market.
+
+28
+00:01:32,587 --> 00:01:34,184
+It appears under open orders.
+
+29
+00:01:34,184 --> 00:01:35,946
+I cancel it and end the session.
+
+30
+00:01:35,946 --> 00:01:39,470
+Neither order operation needed
+another signature from my wallet.
+
+31
+00:01:40,330 --> 00:01:42,229
+The session key cannot withdraw.
+
+32
+00:01:42,229 --> 00:01:44,900
+My wallet signs for
+twenty five test dollars.
+
+33
+00:01:44,900 --> 00:01:47,155
+The request lands on the rollup first.
+
+34
+00:01:47,155 --> 00:01:49,470
+That alone doesn't mean I've been paid.
+
+35
+00:01:50,330 --> 00:01:53,316
+A committed ticket tells
+Solana what I requested.
+
+36
+00:01:53,316 --> 00:01:56,545
+A checkpoint limits how much
+the program can release.
+
+37
+00:01:56,545 --> 00:01:59,470
+If the payout action fails,
+anyone can retry it.
+
+38
+00:02:00,330 --> 00:02:04,256
+Six seconds later, the withdrawn
+counter reads twenty five dollars.
+
+39
+00:02:04,256 --> 00:02:07,302
+The wallet balance is eight
+hundred and twenty five.
+
+40
+00:02:07,302 --> 00:02:09,470
+The original deposit was two hundred.
+
+41
+00:02:10,330 --> 00:02:12,724
+Here, one pre-IPO wrapper is stale.
+
+42
+00:02:12,724 --> 00:02:14,434
+That basket loses quorum.
+
+43
+00:02:14,434 --> 00:02:18,470
+The listed basket is separate
+and still has enough issuers.
+
+44
+00:02:19,330 --> 00:02:23,257
+When the active index loses
+quorum, the reporter stops.
+
+45
+00:02:23,257 --> 00:02:26,470
+Old prices restrict
+traders to reducing risk.
+
+46
+00:02:27,330 --> 00:02:30,090
+The program bounds price
+moves and confidence.
+
+47
+00:02:30,090 --> 00:02:31,830
+It still trusts its reporter.
+
+48
+00:02:31,830 --> 00:02:34,470
+These checks cannot
+guarantee a fair market.
+
+49
+00:02:35,330 --> 00:02:37,509
+Pinocchio handles custody on Solana.
+
+50
+00:02:37,509 --> 00:02:40,112
+MagicBlock runs matching and margin checks.
+
+51
+00:02:40,112 --> 00:02:44,470
+A Rust service keeps the book quoted,
+and the index prices four markets.
+
+52
+00:02:45,330 --> 00:02:48,660
+This browser run took thirty
+seven and a half seconds.
+
+53
+00:02:48,660 --> 00:02:53,470
+It included a deposit, a fill, a close,
+a cancellation, and a paid withdrawal.
+
+54
+00:02:54,330 --> 00:02:58,758
+Try the devnet terminal, and inspect
+the issuers behind each price.
+

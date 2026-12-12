@@ -79,10 +79,11 @@ export function computeBasket(basket: Basket, quotes: Quotes, nowS: number): Bas
   const rows: IssuerRow[] = basket.issuers.map(({ id, issuer, unit, unitUnverified }) => {
     const quote = quotes[id];
     const raw = typeof quote?.usd === "number" && Number.isFinite(quote.usd) && quote.usd > 0 ? quote.usd : null;
-    const ageS = typeof quote?.last_updated_at === "number" ? nowS - quote.last_updated_at : null;
+    const ageS = typeof quote?.last_updated_at === "number" && Number.isSafeInteger(quote.last_updated_at) ? nowS - quote.last_updated_at : null;
     const row: IssuerRow = { id, issuer, raw, price: raw == null ? null : raw * unit, volume: Math.max(0, quote?.usd_24h_vol ?? 0), ageS, weight: 0, used: false, flag: unitUnverified };
     if (!quote) row.reason = "missing";
     else if (raw == null) row.reason = "no price";
+    else if (ageS != null && ageS < 0) row.reason = "future timestamp";
     else if (ageS == null || ageS > basket.maxAgeS) row.reason = `stale (${ageS ?? "?"}s > ${basket.maxAgeS}s)`;
     else row.used = true;
     return row;
