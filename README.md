@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://equinox.ansht.workers.dev"><b>Open the app</b> <sup>↗</sup></a> ·
+  <a href="https://equinox.ansht.in"><b>Open the index</b> <sup>↗</sup></a> ·
   <a href="https://equinox.ansht.workers.dev/v2"><b>Trade on v2</b> <sup>↗</sup></a> ·
   <a href="https://equinox-docs.ansht.workers.dev/"><b>Demo and docs</b> <sup>↗</sup></a> ·
   <a href="docs/architecture.md">Architecture <sup>→</sup></a> ·
@@ -68,9 +68,9 @@ The order ticket and Close use the same maximum slippage setting. Choose 0.1%, 0
 
 ## Explore the updated dashboard
 
-The private build lets you test a bad print and missing issuers together. Exclude three listed SpaceX feeds, check the quorum warning, then restore one feed. Move through the price history with the arrow keys or switch between one, six and 24 hours. The replay URL preserves the experiment. It leaves the reporter’s prices and history unchanged.
+On the [live dashboard](https://equinox.ansht.in), each moon represents a quote included in the index. Switch companies to compare issuers, or use the [sample replay](https://equinox.ansht.in/sample/) to test a bad print and missing issuers together. Exclude three listed SpaceX feeds, check the quorum warning, then restore one feed. Move through the price history with the arrow keys or switch between one, six and 24 hours. The replay URL preserves the experiment. It leaves the reporter’s prices and history unchanged.
 
-[Desktop](docs/screenshots/05-sample-index.png) · [Rejected quote](docs/screenshots/06-sample-replay.png) · [Mobile](docs/screenshots/07-sample-mobile.png). These screenshots use invented prices. The hosted version remains unchanged.
+[Watch the orbit change as you switch companies · 6 seconds](docs/preview.mp4?raw=1) · [Desktop](docs/screenshots/05-sample-index.png) · [Rejected quote](docs/screenshots/06-sample-replay.png) · [Mobile](docs/screenshots/07-sample-mobile.png). The clip and screenshots use invented prices.
 
 ## Three-minute demo
 
@@ -84,8 +84,8 @@ The walkthrough shows the earlier interface with synthetic narration. The termin
 
 | The v2 terminal, priced by the index | The index: every issuer, its weight and what was left out |
 |---|---|
-| ![Equinox v2 terminal on SPACEX-PERP](docs/screenshots/01-terminal.png) | ![Equinox Index dashboard for SpaceX](docs/screenshots/02-index.png) |
-| ![A 45% higher bStocks price rejected in the replay](docs/screenshots/03-replay.png) | ![Activity after a one-click order, cancellation and paid withdrawal](docs/screenshots/04-activity.png) |
+| ![Equinox v2 terminal on SPACEX-PERP](docs/screenshots/01-terminal.png) | ![Sample SpaceX quotes on the index dashboard](docs/screenshots/05-sample-index.png) |
+| ![A 45% higher bStocks price rejected in the replay](docs/screenshots/06-sample-replay.png) | ![Activity after a one-click order, cancellation and paid withdrawal](docs/screenshots/04-activity.png) |
 
 [Replay a bad print in the API](https://api.ansht.in/v1/index/SPACEX?inject=spacex-bstocks-tokenized-stock:1.45). The replay changes only your view. On 12 Dec 2026 the deployed v2 browser check opened a new account with faucet funds, deposited 200 test USDC, traded Anthropic, placed and cancelled a one-click order without a wallet prompt and verified payment of 25 test USDC on Solana devnet.
 
