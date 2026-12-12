@@ -152,7 +152,7 @@ if (sample) {
 const params = new URLSearchParams(location.search);
 let selected = (params.get("symbol") || "SPACEX").toUpperCase();
 let replay = params.get("inject");
-let omitted = params.getAll("omit");
+let omitted = [...new Set(params.getAll("omit"))];
 let range = 24;
 let renderId = 0;
 const main = document.getElementById("main");

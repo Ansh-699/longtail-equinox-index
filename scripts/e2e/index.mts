@@ -77,8 +77,12 @@ try {
       await page.getByRole("button",{name:"Exclude " + issuer, exact:true}).click();
       await page.getByRole("button",{name:"Restore " + issuer, exact:true}).waitFor();
     }
-    await page.reload();
+    // A shared replay URL can repeat an issuer. Count each exclusion once, like the API.
+    const shared = new URL(page.url());
+    shared.searchParams.append("omit", "spacex-xstocks");
+    await page.goto(shared.href);
     await page.getByText(/Degraded · quorum/).waitFor();
+    await page.getByText(/^3 excluded ·/).waitFor();
     await checkTables();
     assert.equal(await listed.locator("tr.unused").count(),3);
     await page.getByRole("button",{name:"Restore bStocks",exact:true}).click();
