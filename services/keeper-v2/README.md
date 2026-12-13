@@ -20,11 +20,11 @@ One loop against the rollup endpoint, each tick:
    cadence (`CHECKPOINT_CADENCE_SECONDS`) passed, or the unchecked notional
    reached `CHECKPOINT_NOTIONAL_AT_RISK`; then `CheckpointUser` for every
    account that needs it (including slots of closed markets), then finish.
-   A checkpoint found running is resumed.
+   A checkpoint found running is resumed. Before starting a new one the keeper checks the rollup payer can cover each changed or exposed user, each open market, the board and the checkpoint at 1,000,000 lamports each, plus 2,000,000 for rent and concurrent activity. Sponsorship can lower the actual charge. This estimate cannot reserve funds against simultaneous changes.
 
 `GET 127.0.0.1:$STATUS_PORT/status` reports, per job, the last landed
 signature, its age in seconds, and failure counts; it answers 503 when the
-price job has not landed in 30 s.
+price job has not landed in 30 s or the rollup payer is low. Check `payer.lamports` and `payer.required`, then use [the top-up procedure](../../docs/v2/runbook.md#initialise-the-exchange). A top-up is never automatic.
 
 ## Why TypeScript on node
 

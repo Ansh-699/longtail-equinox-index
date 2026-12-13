@@ -92,18 +92,19 @@ async function fetchUsers(rpc: Rpc): Promise<v2.UserAccount[]> {
 }
 
 export async function snapshot(rpc: Rpc) {
-  const [exchangeBytes, boardBytes, checkpointBytes] = await fetchBytes(rpc, [
+  const { value: [config, board, payer] } = await rpc.getMultipleAccounts([
     await v2.exchangePda(), await v2.priceBoardPda(), await v2.checkpointPda(),
-  ]);
-  if (!exchangeBytes || !boardBytes || !checkpointBytes) throw new Error("exchange, board or checkpoint missing on this endpoint");
-  const exchange = v2.decodeExchange(exchangeBytes);
+  ], { encoding: "base64" }).send();
+  if (!config || !board || !payer) throw new Error("exchange, board or checkpoint missing on this endpoint");
+  const exchange = v2.decodeExchange(Buffer.from(config.data[0], "base64"));
   const indexes = openMarkets(exchange);
   const marketBytes = await fetchBytes(rpc, await Promise.all(indexes.map(v2.marketPda)));
   const ringBytes = await fetchBytes(rpc, await Promise.all(indexes.map(v2.ringPda)));
   return {
     exchange,
-    board: v2.decodePriceBoard(boardBytes),
-    checkpoint: v2.decodeCheckpoint(checkpointBytes),
+    board: v2.decodePriceBoard(Buffer.from(board.data[0], "base64")),
+    checkpoint: v2.decodeCheckpoint(Buffer.from(payer.data[0], "base64")),
+    payerLamports: payer.lamports,
     indexes,
     markets: marketBytes.map((b) => v2.decodeMarket(b!)),
     rings: ringBytes.map((b) => (b ? v2.decodeFillRing(b) : null)),
@@ -111,7 +112,17 @@ export async function snapshot(rpc: Rpc) {
   };
 }
 
+// Budget every commit at the unsponsored rate. Leave 2M for rent and
+// concurrent changes. A new checkpoint locks every market until it finishes.
+export function checkpointBudget(s: Awaited<ReturnType<typeof snapshot>>) {
+  const pending = s.checkpoint.inProgress ? s.checkpoint.pendingId : -1n;
+  const users = checkpointUsers(s.exchange, s.users, pending).length;
+  const required = 2_000_000n + BigInt(users + s.indexes.length + 2) * 1_000_000n;
+  return { lamports: String(s.payerLamports), required: String(required), low: s.payerLamports < required };
+}
+
 export class Keeper {
+  payer: ReturnType<typeof checkpointBudget> | null = null;
   readonly status = new Status(now());
   private failedLiquidations = new Map<Address, number>();
 
@@ -165,6 +176,7 @@ export class Keeper {
 
   async tick() {
     const s = await snapshot(this.rpc);
+    this.payer = this.config.rollup ? checkpointBudget(s) : null;
     const t = now();
     const consume = async (position: number) => {
       const ring = s.rings[position];
@@ -212,6 +224,7 @@ export class Keeper {
     if (decision.action === "idle") return;
     let pendingId = s.checkpoint.pendingId;
     if (decision.action === "run") {
+      if (this.payer?.low) return;
       if (!(await this.submit("beginCheckpoint", [await v2.ix.beginCheckpoint({ keeper: this.signer.address, indexes: s.indexes })]))) return;
       pendingId = v2.decodeCheckpoint((await fetchBytes(this.rpc, [await v2.checkpointPda()]))[0]!).pendingId;
     }
@@ -236,8 +249,9 @@ async function main() {
   const keeper = new Keeper(config, createSolanaRpc(config.rpcUrl), signer, fetchQuote);
   createServer((req, res) => {
     const report = keeper.status.report(now(), 30, config.indexUrl ? ["postPrice"] : []);
+    if (keeper.payer?.low) report.healthy = false;
     res.writeHead(req.url === "/status" ? (report.healthy ? 200 : 503) : 404, { "content-type": "application/json" });
-    res.end(req.url === "/status" ? JSON.stringify(report) : "{}");
+    res.end(req.url === "/status" ? JSON.stringify({ ...report, payer: keeper.payer }) : "{}");
   }).listen(config.statusPort, "127.0.0.1");
   console.log(`keeper ${signer.address} on ${config.rpcUrl}, ${config.send ? "sending" : "dry run"}, status :${config.statusPort}/status`);
   for (;;) {

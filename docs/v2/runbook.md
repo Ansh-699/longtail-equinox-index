@@ -341,11 +341,12 @@ in `workers/` (before the v2 faucet: `28afc763-cb5c-4c84-90d4-a803ba52d054`).
 ### Keeping it running
 
 - **Commit fee payer.** With the quote bot running, the keeper checkpoints
-  every 30 minutes and each checkpoint commits 7 accounts; past the free
-  25 commits per account that is 0.007 SOL a checkpoint, about 0.34 SOL a
-  day. If the `Checkpoint` PDA cannot pay, a checkpoint cannot finish and
-  every market stays locked. Watch it with `node .scratch/payer.mjs`-style
-  reads of the PDA's lamports in the rollup and top it up with
+  every 30 minutes when there are changes. Budget 0.001 SOL per exposed
+  or changed user, per open market and for each of the board and checkpoint.
+  Check `curl -s http://127.0.0.1:8791/status` on the VM. If `payer.low`
+  is true, the keeper returns HTTP 503 and defers new checkpoints. Existing
+  ones still resume. A concurrent fee can still leave a market waiting for
+  funds. Compare `payer.lamports` and `payer.required` and top it up with
   `scripts/v2/fund-payer.mjs --sol <n> --send`. A longer
   `CHECKPOINT_CADENCE_SECONDS` in `/etc/stockstream/keeper-v2.env` cuts the
   burn in proportion.

@@ -6,7 +6,9 @@
 //   node scripts/v2/local-e2e.mjs --send [--out /tmp/equinox-v2-e2e.json]
 import { writeFileSync } from "node:fs";
 import { address, generateKeyPairSigner, lamports } from "@solana/kit";
-import { getCreateAccountInstruction } from "@solana-program/system";
+import { Keeper, configFromEnv } from "../../services/keeper-v2/src/keeper.ts";
+import { deriveRentPda, lamportsDelegatedTransferIx } from "@magicblock-labs/ephemeral-rollups-kit";
+import { getCreateAccountInstruction, getTransferSolInstruction } from "@solana-program/system";
 import {
   getCreateAssociatedTokenIdempotentInstruction,
   getInitializeMint2Instruction,
@@ -24,10 +26,11 @@ if (!o.send) {
   console.log("needs --send: it only ever talks to the local validators above");
   process.exit(0);
 }
-if (!/127\.0\.0\.1|localhost/.test(o.l1 + o.er)) throw new Error("local-e2e only runs against local validators");
+if (![o.l1, o.er].every(url => /^http:\/\/(127\.0\.0\.1|localhost):[0-9]+\/?$/.test(url))) throw new Error("local-e2e only runs against local validators");
 
 const [l1, er] = [rpcFor(o.l1), rpcFor(o.er)];
 const rollup = { validator: address(o.validator) };
+if ((await er.getIdentity().send()).identity !== rollup.validator) throw new Error("Wrong rollup validator");
 const steps = [];
 async function step(name, rpc, instructions, payer, extra) {
   const where = rpc === l1 ? "L1" : "ER";
@@ -106,11 +109,23 @@ await step("PlaceOrder bob ask rests", er, [await v2.ix.placeOrder({ signer: bob
 await step("PlaceOrder alice IOC fills", er, [await v2.ix.placeOrder({ signer: alice.address, side: v2.BID, ...order, kind: v2.ORDER_IOC, quantity: 10n })], alice);
 await step("ConsumeEvents", er, [await v2.ix.consumeEvents({ index: 0, max: 8, makers: [bob.address] })], admin);
 
-await step("BeginCheckpoint", er, [await v2.ix.beginCheckpoint({ keeper: admin.address, indexes: [0] })], admin);
-for (const [name, t] of [["alice", alice], ["bob", bob]]) {
-  await step(`CheckpointUser ${name} (commit)`, er, [await v2.ix.checkpointUser({ owner: t.address, positionMarkets: [0], rollup })], admin);
+// An empty fee payer must leave trading unlocked, then recover without a restart.
+const keeper = new Keeper(configFromEnv({ VALIDATOR: o.validator, CHECKPOINT_CADENCE_SECONDS: "0" }, ["--send"]), er, admin);
+await keeper.tick();
+if (!keeper.payer?.low || v2.decodeMarket((await accountBytes(er, marketPda)).data).checkpointLock) {
+  throw new Error("Underfunded checkpoint guard failed");
 }
-await step("FinishCheckpoint (commit)", er, [await v2.ix.finishCheckpoint({ keeper: admin.address, indexes: [0], rollup })], admin);
+console.log("PASS: no market lock while the payer is low");
+const checkpoint = await v2.checkpointPda();
+await step("Fund the local rent pool", l1, [getTransferSolInstruction({source: admin, destination: (await deriveRentPda())[0], amount: 50_000_000n})], admin);
+await step("Fund checkpoint", l1, [await lamportsDelegatedTransferIx(admin.address, checkpoint, 50_000_000n, crypto.getRandomValues(new Uint8Array(32)))], admin);
+await until("top-up in rollup", async () => (await accountBytes(er, checkpoint)).lamports >= 50_000_000n);
+await keeper.tick();
+const jobs = keeper.status.report(Math.floor(Date.now()/1000), 30, []).jobs;
+if (keeper.payer.low || jobs.checkpointUser?.landed !== 2 || jobs.finishCheckpoint?.landed !== 1) {
+  throw new Error("Keeper failed after funding: " + JSON.stringify(jobs));
+}
+steps.push({ step: "Keeper funded and both traders checkpointed", where: "ER", signature: jobs.finishCheckpoint.lastSignature });
 const ckpt = await until("the checkpoint on L1", async () => {
   const a = await accountBytes(l1, await v2.checkpointPda());
   return a && v2.decodeCheckpoint(a.data).completeId > 0n ? a : null;
@@ -123,7 +138,7 @@ await step("RequestWithdrawal alice 100 USDC (commit + action)", er, [
 const ata = await v2.ataPda(alice.address, mint.address);
 const paid = await until("the payout on L1", async () => {
   const { value } = await l1.getTokenAccountBalance(ata).send();
-  return BigInt(value.amount) > 500_000_000n ? value.amount : null;
+  return BigInt(value.amount) === 600_000_000n ? value.amount : null;
 }, 60_000);
 steps.push({ step: "payout on L1 after the request", where: "L1", ms: paid.ms, detail: `ATA ${paid.value}` });
 writeFileSync(o.out, JSON.stringify({ l1: o.l1, er: o.er, steps }, null, 2));

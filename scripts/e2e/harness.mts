@@ -37,6 +37,9 @@ export async function launch(wallet = Keypair.generate()) {
     window.addEventListener("wallet-standard:app-ready", (event) => register((event as CustomEvent).detail));
     window.dispatchEvent(new CustomEvent("wallet-standard:register-wallet", { detail: register }));
   }, { address: wallet.publicKey.toBase58(), pk: Array.from(wallet.publicKey.toBytes()) });
+  page.on("requestfailed", (r) => {
+    if (r.resourceType() === "script") console.warn("Script load failed", new URL(r.url()).pathname, r.failure()?.errorText);
+  });
   page.on("pageerror", (error) => console.log("pageerror", error.message));
 
   const t0 = Date.now();
@@ -56,10 +59,11 @@ export async function launch(wallet = Keypair.generate()) {
     }
   };
   const connect = async (page: Page) => {
-    await page.goto(SITE, { waitUntil: "load" });
+    await page.goto(SITE, { waitUntil: "domcontentloaded", timeout: 90_000 });
     // Clicks before hydration do nothing: retry until the wallet list opens.
     const option = page.getByRole("button", { name: /E2E Wallet/ });
-    for (let attempt = 0; attempt < 20 && !(await option.isVisible()); attempt += 1) {
+    for (let attempt = 0; attempt < 30 && !(await option.isVisible()); attempt += 1) {
+      if (attempt === 15) await page.reload({ waitUntil: "domcontentloaded", timeout: 90_000 });
       await page.getByRole("button", { name: /connect wallet/i }).first().click({ timeout: 30_000 });
       await option.waitFor({ timeout: 1_500 }).catch(() => undefined);
     }

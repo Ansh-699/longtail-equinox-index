@@ -4,7 +4,9 @@
 // FUND=script funds the wallet with scripts/v2/fund-wallet.mjs (operator keys) instead of
 // the faucet button, for a build whose market API has no v2 faucet yet.
 import { execFileSync } from "node:child_process";
-import { Connection, Keypair } from "@solana/web3.js";
+import { Connection, Keypair, PublicKey } from "@solana/web3.js";
+import { address } from "@solana/kit";
+import * as v2 from "../../clients/equinox-v2/src/index.ts";
 import { launch } from "./harness.mts";
 
 const L1 = new Connection("https://rpc.magicblock.app/devnet", "confirmed");
@@ -23,7 +25,11 @@ async function landed(label: RegExp) {
   const row = page.getByTestId("activity-row").filter({ hasText: label }).first();
   for (const deadline = Date.now() + 90_000; Date.now() < deadline; await page.waitForTimeout(250)) {
     const status = await row.getAttribute("data-status").catch(() => null);
-    if (status === "ok") return step(`  ok: ${(await row.innerText()).replace(/\s+/g, " ").slice(0, 110)}`);
+    if (status === "ok") {
+      const link = await row.getByRole("link").getAttribute("href");
+      if (!link) throw new Error("Missing transaction receipt");
+      return step(`  ok: ${label.source} ${link}`);
+    }
     if (status === "failed") throw new Error(`failed: ${(await row.innerText()).replace(/\s+/g, " ")}`);
   }
   throw new Error(`timed out waiting for ${label}`);
@@ -31,6 +37,7 @@ async function landed(label: RegExp) {
 
 let exitCode = 0;
 try {
+  if (await L1.getGenesisHash() !== "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG") throw new Error("Expected Solana devnet");
   if (process.env.FUND === "script") {
     execFileSync("node", ["scripts/v2/fund-wallet.mjs", "--to", wallet.publicKey.toBase58(), "--sol", "0.02", "--usdc", "1000", "--l1", "https://rpc.magicblock.app/devnet", "--send"], { stdio: "ignore" });
     step("funded by script");
@@ -52,11 +59,19 @@ try {
   }
   step(`wallet: ${await stat("Wallet SOL").innerText()}, ${await stat("Wallet USDC").innerText()} (prompts so far: ${prompts.length})`);
 
+  const owner = address(wallet.publicKey.toBase58());
+  const exchange = await L1.getAccountInfo(new PublicKey(await v2.exchangePda()));
+  if (!exchange || exchange.owner.toBase58() !== v2.PROGRAM_ID) throw new Error("Missing devnet exchange");
+  const mint = v2.decodeExchange(exchange.data).collateralMint;
+  const ata = new PublicKey(await v2.ataPda(owner, mint));
+  const tokens = async () => BigInt((await L1.getTokenAccountBalance(ata)).value.amount);
+  const funded = await tokens();
   await page.getByRole("button", { name: "Open trading account" }).click();
   await landed(/Open trading account/);
   await page.getByLabel("Deposit (L1)").fill("200");
   await page.getByRole("button", { name: "Deposit", exact: true }).click();
   await landed(/Deposit 200 USDC/);
+  if (await tokens() !== funded - 200_000_000n) throw new Error("Wrong token balance after deposit");
   await capture("deposit");
 
   await page.getByRole("tab", { name: "Market" }).click();
@@ -100,6 +115,13 @@ try {
     if (Date.now() > deadline) throw new Error("the withdrawal was not paid on L1 within 2 minutes");
   }
   step(`withdrawal paid on L1; wallet now ${await stat("Wallet USDC").innerText()}, ${(await L1.getBalance(wallet.publicKey)) / 1e9} SOL`);
+  const receiptKey = new PublicKey(await v2.receiptPda(owner));
+  const data = await L1.getAccountInfo(receiptKey);
+  if (!data || data.owner.toBase58() !== v2.PROGRAM_ID) throw new Error("Missing deposit receipt");
+  const receipt = v2.decodeReceipt(data.data);
+  if (receipt.owner !== owner || receipt.depositedTotal !== 200_000_000n || receipt.paidTotal !== 25_000_000n
+    || await tokens() !== funded - receipt.depositedTotal + receipt.paidTotal) throw new Error("L1 balances do not reconcile");
+  step(`verified receipt ${receiptKey} and token balance, payout https://explorer.solana.com/tx/${(await L1.getSignaturesForAddress(ata, { limit: 1 }))[0].signature}?cluster=devnet`);
   await capture("activity");
   step(`PASS: ${prompts.length} wallet prompts in all (${prompts.join(", ")})`);
 } catch (error) {

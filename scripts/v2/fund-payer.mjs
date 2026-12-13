@@ -21,17 +21,28 @@ const admin = await loadSigner(o.keypair);
 const [l1, er] = [rpcFor(o.l1), rpcFor(o.er)];
 const payer = await v2.checkpointPda();
 const amount = BigInt(Math.round(Number(o.sol) * 1e9));
-const balance = async () => (await accountBytes(er, payer))?.lamports ?? 0n;
 
-const before = await balance();
+if (amount <= 0n) throw new Error("A positive top-up is required");
+const initial = await accountBytes(er, payer);
+if (!initial || initial.owner !== v2.PROGRAM_ID) throw new Error("Checkpoint not loaded on this rollup");
+const before = initial.lamports;
 console.log(`checkpoint ${payer}: ${before} lamports in the rollup, topping up ${amount}`);
 const salt = crypto.getRandomValues(new Uint8Array(32));
 await send(o, l1, "TopUp checkpoint (L1)", [await lamportsDelegatedTransferIx(admin.address, payer, amount, salt)], admin);
 if (o.send) {
   const started = Date.now();
-  while ((await balance()) < before + amount) {
-    if (Date.now() - started > 60_000) throw new Error(`the rollup balance did not rise by ${amount} within 60 s`);
+  // The keeper can spend the top-up on a stalled checkpoint between RPC reads.
+  for (;;) {
+    const current = await accountBytes(er, payer);
+    if (current && current.lamports >= before + amount) {
+      console.log(`rollup balance ${before} -> ${current.lamports} after ${Date.now() - started} ms`);
+      break;
+    }
+    if (current && current.lamports > before && v2.decodeCheckpoint(current.data).completeId > v2.decodeCheckpoint(initial.data).completeId) {
+      console.log(`Checkpoint advanced during funding. Net balance ${before} -> ${current.lamports}. Check the L1 signature before sending more.`);
+      break;
+    }
+    if (Date.now() - started > 60_000) throw new Error(`L1 confirmed. Could not verify the full increase of ${amount} within 60 s. Check the balance and concurrent commits before retrying`);
     await new Promise((r) => setTimeout(r, 500));
   }
-  console.log(`rollup balance ${before} -> ${await balance()} after ${Date.now() - started} ms`);
 }
