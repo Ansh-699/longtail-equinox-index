@@ -231,7 +231,7 @@ async function render(id) {
   const drift=first?.price && last && first.t!==last.t ? (last.price/first.price-1)*100 : null;
   const switched=main.dataset.key!==one.key;
   const header=document.querySelector("#headline");
-  const target=sample?"/":hosted?"/sample/?symbol=SPACEX&inject=spacex-bstocks-tokenized-stock:1.45":"#replay";
+  const target=sample&&hosted?"/":"#replay";
   const cta=sample&&hosted?"Live index":sample?"Edit replay":"Try a replay";
   const playIcon='<svg viewBox="0 0 20 20" width="17" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M5 3L16 10 5 17z"/></svg>';
   const arrow='<svg viewBox="0 0 20 20" width="16" fill="none" aria-hidden="true" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.7"><path d="M10 3v14M4 11l6 6 6-6"/></svg>';
@@ -247,7 +247,7 @@ async function render(id) {
     <div class="meta">${one.degraded?`<span class="badge bad">Degraded · ${esc(one.reasons.join(" · "))}</span>`:'<span class="badge ok"><svg viewBox="0 0 18 18" width="16" fill="none" aria-hidden="true" stroke="currentColor" stroke-width="1.6"><circle cx="9" cy="9" r="7.4"/><path d="M5 9l3 3 5-6"/></svg>Quorum met</span>'}
     <span class="divider"></span><span>${valid} of ${issuers.length} quotes active</span></div>
     <div class="hero-actions">
-      <a id="mode" href="${sample&&!hosted?"#replay":target}" class="pill primary">${playIcon}${cta}</a>
+      <a id="mode" href="${target}" class="pill primary">${playIcon}${cta}</a>
       <a href="#issuers" class="pill secondary">View issuers${arrow}</a>
     </div>`));
   if (switched && !matchMedia("(prefers-reduced-motion: reduce)").matches)
@@ -321,15 +321,12 @@ function refresh() {
   const id = ++renderId;
   render(id).catch(e => {
     if (id !== renderId) return;
-    if(main.dataset.key && main.dataset.view===location.search){
-      const badge=document.querySelector(".kicker");
-      badge.textContent="Update failed · showing last successful quote";
-      badge.classList.add("warn");
-      return;
-    }
+    tabs.replaceChildren();
+    delete main.dataset.quotes;
     delete main.dataset.key;
-    document.querySelector("#headline").replaceChildren($('<h1>Price unavailable</h1>' + (hosted && !sample ? '<div class="hero-actions"><a class="pill primary" href="/sample/">Try a replay</a></div>' : '')));
-    main.replaceChildren($(`<p role="alert" class="error bad">${esc(e.message)}</p><a href="?symbol=SPACEX">Return to the index</a>`));
+    document.querySelector("#headline").replaceChildren($('<h1>Price unavailable</h1>' + (hosted && !sample ? '<div class="hero-actions"><a class="pill primary" href="/sample/">Open sample data</a></div>' : '')));
+    main.replaceChildren($(`<p role="alert" class="error bad">${esc(e.message)}</p><button id="retry" class="chip">Retry</button> <a href="?symbol=SPACEX">Return to the index</a>`));
+    document.getElementById("retry").onclick = refresh;
   });
 }
 refresh();

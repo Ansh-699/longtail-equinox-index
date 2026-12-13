@@ -144,7 +144,7 @@ Data by [CoinGecko API](https://www.coingecko.com/en/api).
 
 ## Cloudflare dashboard
 
-[Equinox Index](https://equinox.ansht.in) reads the four markets from the existing reporter at `api.ansht.in`. The Worker evaluates exclusions and bad prints with the same index code. It drops history at the 24-hour boundary and sends no user parameters to the reporter. [Sample replay](https://equinox.ansht.in/sample/?symbol=SPACEX&inject=spacex-bstocks-tokenized-stock:1.45) uses invented data and a fixed clock. The terminal link opens the existing Solana devnet app.
+[Equinox Index](https://equinox.ansht.in) reads the four markets from the existing reporter at `api.ansht.in`. The Worker evaluates exclusions and bad prints with the same index code. It rejects snapshots after three minutes, drops history at the 24-hour boundary and sends no user parameters to the reporter. Run `node scripts/e2e/index-live.mts` from the repository root to check replay, an interrupted poll and recovery in Chrome. [Sample replay](https://equinox.ansht.in/sample/?symbol=SPACEX&inject=spacex-bstocks-tokenized-stock:1.45) uses invented data and a fixed clock. The terminal link opens the existing Solana devnet app.
 
 Run from `services/index` with Node 24 and the repository dependencies installed. The scoped config targets only `longtail-equinox`. It has no secrets or signing credentials.
 

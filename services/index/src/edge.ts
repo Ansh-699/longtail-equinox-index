@@ -32,7 +32,7 @@ export async function readIndex(url: URL, now: number, upstream = fetch) {
       }
       return json({ symbol: data.symbol, points, attribution: ATTRIBUTION });
     }
-    if (!Number.isSafeInteger(data.fetchedAt) || data.fetchedAt <= now - 86400 || data.fetchedAt > now + 30) return unavailable();
+    if (!Number.isSafeInteger(data.fetchedAt) || data.fetchedAt <= now - 180 || data.fetchedAt > now + 30) return unavailable();
     const lastError = data.lastError ? "Price update failed." : null;
     if (!found) {
       for (const company of data.companies) {

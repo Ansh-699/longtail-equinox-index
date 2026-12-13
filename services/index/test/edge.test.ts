@@ -19,7 +19,9 @@ test("isolated replay and read-only live pricing share the same rules", async ()
   assert.deepEqual(data.omitted, ["spacex-xstocks"]);
   assert.equal(data.rules.listed.quorum, 4);
   assert.match(data.baskets.listed.issuers[1].reason, /outlier/);
-  assert.equal((await readIndex(url(path), now + 86400, async () => Response.json(original))).status, 503);
+  for (const route of [path, "/v1/index"]) {
+    assert.equal((await readIndex(url(route), now + 180, async () => Response.json(original))).status, 503);
+  }
   const history = await readIndex(url(path+"/history"), now, async () =>
     Response.json({points:[{t:now - 86400}, {t:now - 1}, {t:now + 1}]}));
   assert.deepEqual((await history.json()).points, [{t:now - 1}]);
