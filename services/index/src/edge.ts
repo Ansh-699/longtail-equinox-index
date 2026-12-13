@@ -2,7 +2,7 @@
 import companies from "../baskets.json" with { type: "json" };
 import quotes from "../test/fixtures/simple-price.json" with { type: "json" };
 import { demoState } from "./demo.ts";
-import { ATTRIBUTION, dashboardAsset, findCompany, indexResponse, type State, type HistoryPoint } from "./server.ts";
+import { ATTRIBUTION, dashboardAsset, findCompany, freshLegacy, indexResponse, type State, type HistoryPoint } from "./server.ts";
 import type { CompanyIndex } from "./index.ts";
 
 const sample = demoState(companies, quotes);
@@ -25,12 +25,22 @@ export async function readIndex(url: URL, now: number, upstream = fetch) {
     if (!res.ok) return unavailable();
     const data = await res.json();
     if (match?.[2]) {
-      const points = data.points.filter((p: HistoryPoint) => p.t > now - 86400 && p.t <= now);
+      const points: HistoryPoint[] = data.points.filter((p: HistoryPoint) => Number.isSafeInteger(p.t) && p.t > now - 86400 && p.t <= now);
+      // Older reporters return a price without the v1 publication time. Never chart it as current.
+      for (const point of points) {
+        if (point.onchain != null && !freshLegacy(point.onchain, point.onchainPublishedAt, point.t)) point.onchain = null;
+      }
       return json({ symbol: data.symbol, points, attribution: ATTRIBUTION });
     }
     if (!Number.isSafeInteger(data.fetchedAt) || data.fetchedAt <= now - 86400 || data.fetchedAt > now + 30) return unavailable();
     const lastError = data.lastError ? "Price update failed." : null;
-    if (!found) return json({companies: data.companies, fetchedAt: data.fetchedAt, lastError, attribution: ATTRIBUTION});
+    if (!found) {
+      for (const company of data.companies) {
+        const snap = company.onchain;
+        if (snap && !freshLegacy(snap.price, snap.publishedAt, now)) company.onchain = null;
+      }
+      return json({companies: data.companies, fetchedAt: data.fetchedAt, lastError, attribution: ATTRIBUTION});
+    }
     const [key, company] = found;
     if (data.symbol !== company.symbol || data.injected || data.omitted?.length) return unavailable();
     // The existing reporter exposes issuer ages rather than raw timestamps.

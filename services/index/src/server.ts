@@ -28,9 +28,15 @@ export type State = {
   historySize: number;
   pollS: number;
 };
-export type HistoryPoint = { t: number; price: number | null; spread: number; asOf: number | null; degraded: boolean; onchain: number | null };
+export type HistoryPoint = { t: number; price: number | null; spread: number; asOf: number | null; degraded: boolean; onchain: number | null; onchainPublishedAt?: number };
 
 const nowS = () => Math.floor(Date.now() / 1000);
+
+// Match the v1 program's V3_MAX_ORACLE_AGE_SECONDS at the time of observation.
+export function freshLegacy(price: number | null, publishedAt: number | undefined, observedAt: number) {
+  return price != null && Number.isFinite(price) && price > 0 && publishedAt != null &&
+    Number.isSafeInteger(publishedAt) && publishedAt <= observedAt && observedAt - publishedAt <= 10;
+}
 
 export function findCompany(state: State, symbol: string): [string, Company] | undefined {
   const wanted = symbol.toUpperCase();
@@ -52,7 +58,9 @@ export function view(state: State, key: string, now: number, inject?: { id: stri
     ...index,
     key,
     ageS: index.asOf == null ? null : now - index.asOf,
-    onchain: snap ? { price: snap.price, confidence: snap.confidence, publishedAt: snap.publishedAt, ageS: now - snap.publishedAt, diffPct: index.price ? (snap.price / index.price - 1) * 100 : null } : null,
+    onchain: snap && freshLegacy(snap.price, snap.publishedAt, now)
+      ? { price: snap.price, confidence: snap.confidence, publishedAt: snap.publishedAt, ageS: now - snap.publishedAt, diffPct: index.price ? (snap.price / index.price - 1) * 100 : null }
+      : null,
     injected: inject ?? null,
     omitted,
     rules: Object.fromEntries(Object.entries(company.baskets).map(([name, { quorum, maxAgeS, weightCap }]) =>
@@ -172,7 +180,8 @@ export async function poll(state: State, fetchQuotes: (ids: string[]) => Promise
   for (const key of Object.keys(state.companies)) {
     const v = view(state, key, now);
     const points = (state.history[key] ??= []);
-    points.push({ t: now, price: v.price, spread: v.spread, asOf: v.asOf, degraded: v.degraded, onchain: v.onchain?.price ?? null });
+    points.push({ t: now, price: v.price, spread: v.spread, asOf: v.asOf, degraded: v.degraded,
+      onchain: v.onchain?.price ?? null, onchainPublishedAt: v.onchain?.publishedAt });
     if (points.length > state.historySize) points.splice(0, points.length - state.historySize);
   }
 }

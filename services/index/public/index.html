@@ -58,6 +58,7 @@
   <p><strong>One price per company.</strong> Equinox compares quotes from issuers that tokenize the same stock. Each orbiting moon represents one included quote across the company's baskets.</p>
   <p><strong>Check the quotes.</strong> Stale prices and outliers receive zero weight. Each basket needs a minimum number of valid quotes to meet quorum.</p>
   <p><strong>Combine the prices.</strong> Each basket uses a median weighted by trading volume. A cap limits how much one issuer can influence it. Locked and listed shares are priced separately.</p>
+  <p><strong>Compare with v1.</strong> The legacy oracle is a separate reference. We only show snapshots published within 10 seconds of each observation and leave gaps when the publication time is missing.</p>
   <p><strong>Test a disruption.</strong> Multiply one price or exclude an issuer to see how the index responds. The replay leaves reported prices and history unchanged.</p>
 </dialog>
 <script>
@@ -267,7 +268,7 @@ async function render(id) {
           ${card("Spread", "±"+usd(one.spread))}
           ${card("Chain confidence", "±"+usd(one.confidence))}
           ${card("Oldest quote", age(one.ageS))}
-          ${sample ? "" : card("Legacy oracle", usd(chain?.price))}
+          ${sample ? "" : card("Legacy oracle", chain ? usd(chain.price) : "No fresh quote")}
           ${one.lockedDiscountPct == null ? "" : card("Locked vs listed",pct(one.lockedDiscountPct))}
         </div>${credit}
       </section>

@@ -96,8 +96,11 @@ The dashboard also shows legacy v1 snapshots for comparison.
   old. It never re-stamps stale data as fresh, so the market goes quiet
   instead of trading on a dead source, and the health check alerts.
 - `src/onchain.ts` reads each market's snapshot over Solana RPC
-  (`getAccountInfo`), so the API and dashboard show the index against the
-  price v1 trades on.
+  (`getAccountInfo`). The API and dashboard only show a v1 price when its
+  publication time falls within the 10 seconds before the observation.
+  The chart checks each point at its own timestamp and omits legacy
+  comparisons from older reporters that lack `onchainPublishedAt`. The
+  CoinGecko index and its history remain available independently.
 
 ## Try a replay offline
 
