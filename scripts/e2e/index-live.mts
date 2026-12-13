@@ -18,8 +18,29 @@ try {
   await page.locator('button[data-key="SPACEX"]').click();
   await page.locator('#main[data-key="SPACEX"]').waitFor();
   await page.locator("#inject-id").selectOption("spacex-bstocks-tokenized-stock");
+  // The live poll can supersede a click on slow connections. Compare one real response throughout this assertion.
+  const replay = site + "/v1/index/SPACEX?inject=*";
+  let snapshot: Promise<import("playwright").APIResponse> | undefined;
+  await page.route(replay, async route => {
+    snapshot ??= route.fetch();
+    await route.fulfill({ response: await snapshot });
+  });
   await page.getByRole("button", { name: "Inject" }).click();
   await page.getByRole("status").filter({ hasText: /bStocks.*outlier.*zero weight/ }).waitFor();
+  assert(snapshot);
+  const quote = await (await snapshot).json();
+  assert.equal(await page.locator("[data-outage]").count(), quote.outages.length);
+  assert(quote.outages.length > 0 && quote.baseline.price > 0);
+  assert.match(await page.locator("#pnl").innerText(), /−\$450\.00/);
+  const result = await page.locator("#pnl b").nth(1).innerText();
+  assert.equal(Number(result.replace("−","-").replace(/[$,+]/g,"")), Number((1000*(1-quote.price/quote.baseline.price)).toFixed(2)) || 0);
+  await page.locator("#notional").fill("2000");
+  await page.locator("#outages button").first().click();
+  await page.locator('#outages button[aria-pressed="true"]').waitFor();
+  await page.unroute(replay);
+  assert.equal(await page.locator("#notional").inputValue(),"2000");
+  assert(!new URL(page.url()).searchParams.has("inject"));
+  assert.equal(new URL(page.url()).searchParams.getAll("omit").length,1);
   await page.getByRole("button", { name: "Clear" }).click();
   await page.locator(".kicker").filter({ hasText: "Live index" }).waitFor();
   assert(!new URL(page.url()).searchParams.has("inject"));

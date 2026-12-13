@@ -19,6 +19,19 @@ test("offline replay uses a fixed sample clock and never serves the reporter end
     assert.equal(original.degraded, false);
     const replay = await (await fetch(url + "?inject=spacex-bstocks-tokenized-stock:1.45")).json();
     assert.match(replay.baskets.listed.issuers[1].reason, /outlier/);
+    assert.deepEqual(replay.baseline, { price: original.price, degraded: false });
+    assert.deepEqual(replay.outages, original.outages);
+    assert.deepEqual(original.outages.map((o: {id:string}) => o.id),
+      original.baskets.listed.issuers.filter((q: {used:boolean}) => q.used).map((q: {id:string}) => q.id));
+    for (const row of original.outages) {
+      const isolated = await (await fetch(url + "?omit=" + row.id)).json();
+      assert.equal(row.price, isolated.price);
+      assert.equal(row.degraded, isolated.degraded);
+      assert.deepEqual(isolated.baseline, original.baseline);
+    }
+    for (const factor of ["0.001", "101"]) {
+      assert.equal((await fetch(url + "?inject=spacex-xstocks:" + factor)).status, 400);
+    }
     const past = await (await fetch(url + "/history")).json();
     assert.equal(past.points.length, 288);
     assert.equal(past.points.at(-1).price, original.price);
@@ -27,6 +40,7 @@ test("offline replay uses a fixed sample clock and never serves the reporter end
     const outage = await (await fetch(url + "?" + losses.join("&"))).json();
     assert.equal(outage.rules.listed.quorum,4);
     assert.equal(outage.degraded,true);
+    assert.deepEqual(outage.outages, original.outages);
     assert.equal(outage.baskets.listed.issuers[0].weight,0);
     assert.equal((await fetch(url + "?omit=bad-id")).status,400);
     assert.equal((await fetch(url + "?omit=spacex-xstocks&inject=spacex-xstocks:2")).status,400);

@@ -155,11 +155,24 @@ export function indexResponse(state: State, url: URL, now: number) {
   if (injectParam != null) {
     const [id, value, extra] = injectParam.split(":");
     const factor = Number(value);
-    if (!ids.has(id) || omitted.includes(id) || extra != null || !Number.isFinite(factor) || factor <= 0 || !Number.isFinite((state.quotes[id]?.usd ?? 1) * factor))
-      return send(400, { error: "Choose an issuer in this company and a positive multiplier, e.g. spacex-xstocks:1.45" });
+    if (!ids.has(id) || omitted.includes(id) || extra != null || !Number.isFinite(factor) || factor < 0.01 || factor > 100)
+      return send(400, { error: "Choose an issuer in this company and a multiplier from 0.01 to 100, e.g. spacex-xstocks:1.45" });
     inject = { id, factor };
   }
-  return send(200, view(state, found[0], now, inject, omitted));
+  // Single-source outages always start from the untouched quote set at the same instant.
+  const [key] = found;
+  const base = view(state, key, now);
+  const scenario = inject || omitted.length ? view(state, key, now, inject, omitted) : base;
+  const c = base.conversion;
+  const rows = Object.entries(base.baskets).flatMap(([name, basket]) => {
+    const active = c ? (name === c.from && c.weight < 1) || (name === c.to && c.weight > 0) : name === base.source;
+    return active ? basket.issuers.filter(row => row.used) : [];
+  });
+  const outages = rows.map(({ id, issuer }) => {
+    const { price, degraded } = view(state, key, now, undefined, [id]);
+    return { id, issuer, price, degraded };
+  });
+  return send(200, { ...scenario, baseline: { price: base.price, degraded: base.degraded }, outages });
 }
 
 /** One poll: prices for every issuer in one call, then the snapshots; history gets one point per company. */

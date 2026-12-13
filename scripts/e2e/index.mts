@@ -86,6 +86,14 @@ try {
     await page.reload();
     await rejected.waitFor();
     if (width === 1380) await capture("06-sample-replay");
+    const pnl = page.locator("#pnl");
+    assert.match(await pnl.innerText(), /−\$450\.00/);
+    await page.getByLabel("Notional").fill("0.001");
+    assert.match(await pnl.innerText(), /Enter/);
+    await page.getByLabel("Notional").fill("2500.20");
+    await page.getByLabel("Direction").selectOption("1");
+    assert.match(await pnl.innerText(), /\+\$1,125\.09/);
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await checkTables();
     assert.equal(await listed.locator("tbody tr").count(), 6);
     assert.equal(await listed.locator("tr.unused").count(), 1);
@@ -93,6 +101,15 @@ try {
     await rejected.waitFor({ state: "detached" });
     assert.equal(await listed.locator("tr.unused").count(), 0);
     assert(!new URL(page.url()).searchParams.has("inject"));
+    const test = page.locator('[data-outage="spacex-xstocks"]');
+    const expected = await test.locator("span").nth(2).innerText();
+    await test.click();
+    await page.locator('#outages button[aria-pressed="true"]').waitFor();
+    assert.equal(await page.locator("#replay .result b").last().innerText(),expected);
+    assert.equal(await page.getByLabel("Notional").inputValue(),"2500.20");
+    assert.equal(await page.getByLabel("Direction").inputValue(),"1");
+    await page.locator("#clear").click();
+    await page.locator('#outages button[aria-pressed="true"]').waitFor({state:"detached"});
     for (const issuer of ["xStocks", "bStocks", "Ondo"]) {
       await page.getByRole("button",{name:"Exclude " + issuer, exact:true}).click();
       await page.getByRole("button",{name:"Restore " + issuer, exact:true}).waitFor();

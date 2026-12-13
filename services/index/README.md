@@ -130,6 +130,10 @@ maker's host to it, which is where the terminal looks
 
 ## API
 
+Each company detail response includes `baseline` with the unchanged price and quorum status, plus `outages` with the price and status after removing each contributing issuer separately. Zero-weight baskets stay outside the test. Each row starts from the original quote set even if the URL already contains a replay. The Worker uses the same timestamps for every calculation and makes one request to the reporter for the company.
+
+The multiplier accepts 0.01 through 100. Position impact uses equal USD exposure at each starting price. For a short, the result is the notional multiplied by one minus the ratio of ending to starting price. A long reverses the sign. If the price is unavailable the corresponding result stays blank. A below-quorum result is indicative only. No data enters the order or settlement paths.
+
 | Route | Returns |
 |---|---|
 | `GET /v1/index` | every company: price, spread, confidence, asOf, ageS, degraded, on-chain price |

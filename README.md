@@ -30,6 +30,12 @@
   <img alt="Meteora" src="https://img.shields.io/badge/Meteora-DBC%20%C2%B7%20DAMM%20v2-F54B00">
 </p>
 
+## How much does one bad quote cost?
+
+[Replay a 45% jump in one SpaceX quote](https://equinox.ansht.in/index?symbol=SPACEX&inject=spacex-bstocks-tokenized-stock:1.45#replay). A $1,000 short marked to that issuer alone would lose $450. **Position impact** computes the index result from the same quotes and clock. Change the size or direction to see how the two outcomes differ. It excludes fees, funding and liquidation.
+
+**Single issuer outages** tests every active source independently. It recomputes weights, rejects outliers again and flags losses of quorum. Select any row to see exactly which quotes remain. Both tests are read-only and leave the reporter, order book and history unchanged.
+
 ## v2: one vault, cross margin (built 1 to 8 Dec 2026)
 
 A second exchange program runs beside the original one and is live at
@@ -173,6 +179,8 @@ flowchart LR
 - **One price from every issuer.** The [Equinox Index](services/index/README.md) reads every issuer's token for a company from CoinGecko, drops stale and outlying prints, and publishes a capped volume-weighted median with its spread and age. SPACEX-PERP is priced by it; the reporter stops instead of posting a degraded or stale index.
 
 ### Built from 1 Dec 2026
+
+On 13 December we added a single-source outage test and long/short replay comparison to the index. Both run from a single market observation, so a tick between network requests cannot change the comparison.
 
 For the Solana Foundation and CoinGecko hackathons:
 

@@ -60,6 +60,7 @@
   <p><strong>Combine the prices.</strong> Each basket uses a median weighted by trading volume. A cap limits how much one issuer can influence it. Locked and listed shares are priced separately.</p>
   <p><strong>Compare with v1.</strong> The legacy oracle is a separate reference. We only show snapshots published within 10 seconds of each observation and leave gaps when the publication time is missing.</p>
   <p><strong>Test a disruption.</strong> Multiply one price or exclude an issuer to see how the index responds. The replay leaves reported prices and history unchanged.</p>
+  <p><strong>Compare the impact.</strong> Each outage removes just one active source from the original market. We repeat the full calculation, including outlier rejection and quorum. The position test compares equal dollar exposures at the original and replay prices, before fees or funding.</p>
 </dialog>
 <script>
 const $ = (html) => { const t = document.createElement("template"); t.innerHTML = html.trim(); return t.content; };
@@ -104,6 +105,43 @@ function choose(symbol, inject, missing = []) {
 
 function card(label, value) {
   return `<div><div class="label">${label}</div><div class="value">${value}</div></div>`;
+}
+
+function stressTest(one, change, changed) {
+  const base = one.baseline.price;
+  const outages = one.outages.map(o => ({ ...o, move: base && o.price ? (o.price/base - 1)*100 : null }));
+  outages.sort((a,b) => Number(b.degraded)-Number(a.degraded) ||
+    (b.move == null ? Infinity : Math.abs(b.move)) - (a.move == null ? Infinity : Math.abs(a.move)));
+  const passed = outages.filter(o => !o.degraded).length;
+  const raw = changed?.price != null ? (one.injected.factor - 1)*100 : null;
+  const money = value => value == null ? "—" : (value <= -.005 ? "−" : value >= .005 ? "+" : "") +
+    Math.abs(value).toLocaleString("en-US",{style:"currency",currency:"USD"});
+  const position = document.getElementById("notional");
+  const side = document.getElementById("side");
+  const output = document.getElementById("pnl");
+  function recalculate() {
+    if (!position.validity.valid) {
+      output.textContent = "Enter $0.01 to $1,000,000 with up to two decimal places.";
+      return;
+    }
+    const exposure = position.valueAsNumber * Number(side.value);
+    const result = (label, move, showMove = true) => `<div class="row"><span>${esc(label)} <small>${showMove ? pct(move) : ""}</small></span><b>${money(move == null ? null : exposure*move/100)}</b></div>`;
+    output.replaceChildren($(`
+      ${changed ? result(changed.issuer+" alone",raw) : ""}
+      ${result("Equinox index",change)}
+      ${raw != null && change != null ? result("Difference",change-raw,false) : ""}
+    `));
+  }
+  side.onchange = position.oninput = recalculate;
+  recalculate();
+  document.getElementById("coverage").textContent = outages.length ? `${passed} of ${outages.length} meet quorum` : "No active sources";
+  const list = document.getElementById("outages");
+  list.replaceChildren($(outages.map(o => `<button type="button" id="out-${esc(o.id)}" data-outage="${esc(o.id)}"
+    aria-pressed="${!one.injected && one.omitted.length===1 && one.omitted[0]===o.id}">
+    <span>${esc(o.issuer)}</span><span class="rail"><i style="width:${Math.min(100,Math.abs(o.move)*100)}%"></i></span>
+    <span>${o.move==null ? "No price" : pct(o.move)}</span>
+    <span class="${o.degraded ? "warn":"ok"}">${o.degraded ? "Degraded":"Quorum"} ↗</span></button>`).join("")));
+  list.querySelectorAll("button").forEach(b => b.onclick = () => choose(one.key,null,[b.dataset.outage]));
 }
 
 const time = t => new Date(t * 1000).toISOString().slice(5,16).replace("T"," ");
@@ -207,7 +245,7 @@ async function render(id) {
   for (const issuer of omitted) query.append("omit", issuer);
   const [list,one,past] = await Promise.all([read(""),read("/"+selected+"?"+query),read("/"+selected+"/history")]);
   if (id !== renderId) return;
-  const live = list.companies.find(c => c.key === one.key);
+  const live = one.baseline;
   const active = replay || omitted.length;
   const focusKey = document.activeElement?.dataset.key;
   const focusRange = document.activeElement?.dataset.range;
@@ -230,6 +268,7 @@ async function render(id) {
   const last=past.points.findLast(p=>p.price!=null);
   const drift=first?.price && last && first.t!==last.t ? (last.price/first.price-1)*100 : null;
   const switched=main.dataset.key!==one.key;
+  const position = !switched && main.querySelector("#position-fields");
   const header=document.querySelector("#headline");
   const target=sample&&hosted?"/":"#replay";
   const cta=sample&&hosted?"Live index":sample?"Edit replay":"Try a replay";
@@ -288,10 +327,30 @@ async function render(id) {
         </div>
       </section>
     </div>
+    <div class="grid stress">
+      <section class="lab">
+        <div class="row"><h2>Single issuer outages</h2><span class="rule" id="coverage"></span></div>
+        <p>Remove one active source at a time from the original index. Select a row to replace the replay. The scale runs from zero to a 1% move.</p>
+        <div id="outages"></div>
+        ${live.degraded ? '<p class="warn">The original index is already below quorum.</p>' : ""}
+      </section>
+      <section class="lab">
+        <h2>Position impact</h2>
+        <div class="form" id="position-fields">
+          <label>Notional (USD)<input type="number" inputmode="decimal" required id="notional" step="0.01" min="0.01" max="1000000" value="1000"></label>
+          <label>Direction<select id="side"><option value="1">Long</option><option value="-1" selected>Short</option></select></label>
+        </div>
+        <div class="result" id="pnl" aria-live="polite"></div>
+        <p>${changed ? "The difference is index P&L minus single-issuer P&L." : "Inject a price change to compare against a single issuer."} Equal exposure before fees and funding. No orders or liquidations.</p>
+        ${one.degraded || live.degraded ? '<div class="warn">Below quorum. Indicative prices only.</div>' : ""}
+      </section>
+    </div>
     <div id="issuers" class="row"><h2>Issuer breakdown</h2><button class="help-tip" data-how>Methodology <span aria-hidden="true">↗</span></button></div>
     ${Object.entries(one.baskets).map(([name,b]) => basketTable(b,one.rules[name],one.price)).join("")}
     ${one.conversion ? `<p class="notes">Conversion from ${esc(one.conversion.from)} to ${esc(one.conversion.to)} · ${(100*one.conversion.weight).toFixed(1)}% complete · ${esc(one.conversion.start.slice(0,10))} to ${esc(one.conversion.end.slice(0,10))}</p>` : ""}
     ${one.notes.map(n=>`<p class="notes">${esc(n)}</p>`).join("")}`));
+  if (position) document.getElementById("position-fields").replaceWith(position);
+  stressTest(one, change, changed);
   plot(past.points,keep && cursorTime);
   if (focusRange) main.querySelector(`[data-range="${focusRange}"]`)?.focus({preventScroll:true});
   if (focusId) document.getElementById(focusId)?.focus({preventScroll:true});

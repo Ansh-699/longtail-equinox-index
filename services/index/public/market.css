@@ -101,6 +101,24 @@ section.panel,.lab,.basket,dialog { background:var(--panel); border:1px solid va
 .result { display:grid; gap:10px;padding-top:16px;border-top:1px solid var(--edge);font-size:14px }
 .result .warn { color:var(--warn) }
 .result .ok { color:var(--up) }
+.stress {margin-top:18px}
+.stress .form label {min-width:0}
+#outages button {display:grid;grid-template-columns:minmax(0,1fr) 25% 6em 8em;align-items:center;width:100%;text-align:right;min-height:44px;border-top:1px solid var(--edge);font-size:14px}
+#outages button:is(:hover,[aria-pressed=true]) {background:#ffffff09;color:var(--accent)}
+#outages button span:first-child {text-align:left}
+.rail {height:4px;background:#242836;border-radius:4px;overflow:hidden}
+.rail i {display:block;height:100%;background:var(--accent);transform-origin:left}
+#pnl {font-size:15px;overflow-wrap:anywhere}
+#pnl small {color:var(--dim)}
+#pnl .row:nth-child(3) {color:var(--accent);border-top:1px solid var(--edge);padding-top:10px}
+@media(max-width:540px) {
+  #outages button {grid-template-columns:1fr 5em 6.5em;font-size:12px}
+  .rail {display:none}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .change .rail i {animation:expand .55s ease-out}
+  @keyframes expand {from {transform:scaleX(0)}}
+}
 .rule {font-size:13px}
 #issuers {margin:42px 0 20px;scroll-margin-top:20px}
 .help-tip {font-size:14px;gap:6px;color:var(--blue)}
