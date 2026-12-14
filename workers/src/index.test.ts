@@ -259,6 +259,17 @@ it("the cron leaves ingestion off unless INGESTION=on (it cannot finish in a Fre
   expect(ingest?.n).toBe(0);
 });
 
+it("the cron runs v1's ingestion only with V1_JOBS=on, whatever INGESTION says", async () => {
+  const fetcher = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("no network in this test"));
+  const ingestRuns = async () => (await bindings.DB!.prepare("SELECT COUNT(*) AS n FROM operation_keys WHERE key LIKE 'ingest:%'").first<{ n: number }>())?.n;
+  const ingesting = { ...bindings, SOLANA_RPC_URL: "https://l1.fixture.test", INGESTION: "on" } as Env;
+  await worker.scheduled({} as ScheduledController, ingesting);
+  expect(await ingestRuns()).toBe(0);
+  await worker.scheduled({} as ScheduledController, { ...ingesting, V1_JOBS: "on" } as Env);
+  fetcher.mockRestore();
+  expect(await ingestRuns()).toBe(1);
+});
+
 {
   const claim = async () => {
     const { faucetClaimMessage } = await import("./faucet");
@@ -290,7 +301,7 @@ it("the cron leaves ingestion off unless INGESTION=on (it cannot finish in a Fre
     let sent = "";
     vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
       const { method, params } = JSON.parse(String(init.body)) as { method: string; params: unknown[] };
-      // 0.1 SOL on the faucet key: a 0.05 gift leaves 0.05, above the v2 floor (0.02) and below v1's (0.2).
+      // 0.1 SOL on the faucet key: the 0.015 gift leaves 0.085, above the v2 floor (0.02) and below v1's (0.2).
       const result = method === "getBalance" ? { context: { slot: 1 }, value: params[0] === v2Key ? 100_000_000 : 0 }
         : method === "getLatestBlockhash" ? { context: { slot: 1 }, value: { blockhash: "11111111111111111111111111111111", lastValidBlockHeight: 1_000 } }
         : method === "sendTransaction" ? ((sent = params[0] as string), "5".repeat(88))
@@ -301,7 +312,7 @@ it("the cron leaves ingestion off unless INGESTION=on (it cannot finish in a Fre
     try {
       const res = await route(v2env, "/v1/faucet", { method: "POST", body: body("v2") });
       expect(res.status).toBe(200);
-      expect(await res.json()).toMatchObject({ tokens: "1000000000", sol: true });
+      expect(await res.json()).toMatchObject({ tokens: "1000000000", sol: true, lamports: "15000000" });
     } finally {
       vi.unstubAllGlobals();
     }
@@ -319,10 +330,10 @@ it("the cron leaves ingestion off unless INGESTION=on (it cannot finish in a Fre
     const { getCompiledTransactionMessageDecoder, getTransactionDecoder } = await import("@solana/kit");
     const { wallet, body } = await claim();
     let sent = "";
-    // 0.06 SOL: above the floor, but a 0.05 gift would leave 0.01.
+    // 0.03 SOL: above the floor, but the 0.015 gift would leave 0.015.
     vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
       const { method, params } = JSON.parse(String(init.body)) as { method: string; params: unknown[] };
-      const result = method === "getBalance" ? { context: { slot: 1 }, value: params[0] === wallet ? 0 : 60_000_000 }
+      const result = method === "getBalance" ? { context: { slot: 1 }, value: params[0] === wallet ? 0 : 30_000_000 }
         : method === "getLatestBlockhash" ? { context: { slot: 1 }, value: { blockhash: "11111111111111111111111111111111", lastValidBlockHeight: 1_000 } }
         : method === "sendTransaction" ? ((sent = params[0] as string), "5".repeat(88))
         : { context: { slot: 1 }, value: [{ slot: 1, confirmations: 1, err: null, confirmationStatus: "confirmed" }] };
@@ -331,7 +342,7 @@ it("the cron leaves ingestion off unless INGESTION=on (it cannot finish in a Fre
     try {
       const res = await route(v2env, "/v1/faucet", { method: "POST", body: body("v2") });
       expect(res.status).toBe(200);
-      expect(await res.json()).toMatchObject({ tokens: "1000000000", sol: false });
+      expect(await res.json()).toMatchObject({ tokens: "1000000000", sol: false, lamports: "0" });
     } finally {
       vi.unstubAllGlobals();
     }
@@ -349,6 +360,19 @@ it("the cron leaves ingestion off unless INGESTION=on (it cannot finish in a Fre
     }
     // A failed claim is not recorded, so the wallet can try again.
     expect(await bindings.DB!.prepare("SELECT 1 AS n FROM faucet_claims WHERE wallet = ?").bind(`v2:${other.wallet}`).first()).toBeNull();
+  });
+
+  it("the v1 faucet is switched off unless V1_JOBS=on, and the v2 faucet does not depend on it", async () => {
+    const { body } = await claim();
+    const off = await route(v2env, "/v1/faucet", { method: "POST", body: body() });
+    expect(off.status).toBe(503);
+    expect(await off.json()).toEqual({ error: "the v1 faucet is switched off because v1 is retired on devnet; get v2 test funds on /v2" });
+    // With V1_JOBS=on the claim gets past the switch, to the v1 keeper signer this test has not configured.
+    const on = await route({ ...v2env, V1_JOBS: "on" } as Env, "/v1/faucet", { method: "POST", body: body() });
+    expect(await on.json()).toEqual({ error: "faucet unavailable" });
+    // A v2 claim never meets the switch: without its mint authority it is unavailable for its own reason.
+    const v2 = await route({ ...v2env, EQV2_FAUCET_KEYPAIR_JSON: undefined } as Env, "/v1/faucet", { method: "POST", body: body("v2") });
+    expect(await v2.json()).toEqual({ error: "faucet unavailable" });
   });
 
   it("counts v2 claims apart from v1 claims", async () => {

@@ -79,11 +79,11 @@ export function LandingHero({ demo }: { demo: PerpDemoData }) {
         <h1 className={`${styles.heroTitle} ${styles.heroItem} ${styles.d2}`}>Perpetual futures on tokenized assets<br />at rollup speed.</h1>
 
         <p className={`${styles.heroSub} ${styles.heroItem} ${styles.d3}`}>
-          Orders match in a MagicBlock Ephemeral Rollup, prices come from Pyth, and your collateral never leaves Solana.
+          Orders match in a MagicBlock Ephemeral Rollup, prices come from the Equinox Index, and your collateral stays in a vault on Solana. On devnet, with test tokens.
         </p>
 
         <div className={`${styles.heroItem} ${styles.d4}`}>
-          <ChromeCta href="/trade" label="Launch App" />
+          <ChromeCta href="/v2" label="Launch App" />
         </div>
 
         <div className={`${styles.heroItem} ${styles.d5}`}>

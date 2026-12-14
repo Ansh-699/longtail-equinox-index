@@ -28,13 +28,21 @@ import { rollup } from "./chain";
 import {
   accountSummary, ASK, BID, bookSide, candlesFromPoints, initialMarginBps, formatShares, formatUsd, lotsFromShares, marketStatus, myOrders, orderProblem, positionViews, priceFromUsd, priceUsd,
   marketLimit, MAX_PRICE_AGE_SECONDS, orderMargin, previewOrder, shortAddress, sharesOf, usd, usdcAtoms, windowStats, type Level,
+  confidenceLabel, formatAge, marketNotices, reduceOnlyRefusal, staleHoldings, type IndexInfo,
 } from "./model";
-import { useActions, useBase, useIndexHistory, useRollup, type LogEntry } from "./use-v2";
+import { useActions, useBase, useIndexHistory, useIndexSummary, useRollup, type LogEntry } from "./use-v2";
 import { useSession } from "./session";
 import { v2Signer } from "./signer";
 
 const SLIPPAGE_OPTIONS = [10, 50, 100];
-const LOW_SOL_LAMPORTS = 15_000_000n;
+/** Opening an account needs about this much SOL. The faucet tops up wallets below the same line (workers/src/faucet.ts, SOL_TOP_UP_BELOW). */
+const LOW_SOL_LAMPORTS = 10_000_000n;
+/** The keeper's checkpoint rules as deployed: CHECKPOINT_MIN_GAP_SECONDS 300, a daily budget for early checkpoints, CHECKPOINT_CADENCE_SECONDS 43200. */
+const PAYOUT_RULE = "Paid after the next checkpoint. Checkpoints for withdrawals are at least 5 minutes apart and limited per day; otherwise within 12 hours.";
+/** Who quotes and who holds the open interest on devnet. The bot is scripts/v2/quote-bot.mjs. */
+const LIQUIDITY_RULE = "Liquidity: operator test bot, fixed size.";
+/** `liquidation.rs`: anyone may liquidate; half the position; a fee of 1% of what is closed, capped at what the account still holds. */
+const LIQUIDATION_RULE = "Liquidation: when an account's equity falls below its maintenance margin, anyone may close half of its position in a market, for a fee of up to 1% of what is closed. No liquidation has happened on devnet yet.";
 /** The index history is one sample a minute for up to one day: the four shortest intervals. */
 const INTERVALS = RESOLUTIONS.slice(0, 4);
 
@@ -82,6 +90,8 @@ export function V2Terminal() {
 
   const slot = data?.slots.get(market.index);
   const status = marketStatus(data?.market?.mode ?? 0, data?.market?.checkpointLock ?? 0, slot, now);
+  // What the index service says about each market. The components that show it look their market up.
+  const index = useIndexSummary();
   const epoch = data?.market?.bookEpoch ?? 0;
   const asks = useMemo(() => bookSide(data?.pages ?? [], ASK, epoch, owner ?? undefined), [data?.pages, epoch, owner]);
   const bids = useMemo(() => bookSide(data?.pages ?? [], BID, epoch, owner ?? undefined), [data?.pages, epoch, owner]);
@@ -121,7 +131,7 @@ export function V2Terminal() {
 
   // Until the account is open and funded it sits above the ticket, so the next step is on screen.
   const setup = owner !== null && base != null && (!base.hasAccount || (summary.collateral === 0n && summary.pendingDeposit === 0n && positions.length === 0));
-  const account = <Account key={owner} auth={auth} owner={owner} signingReady={signingReady} base={base} summary={summary} hasRollupAccount={data?.user != null} actions={actions} writes={writes} available={available} />;
+  const account = <Account key={owner} auth={auth} owner={owner} signingReady={signingReady} base={base} summary={summary} hasRollupAccount={data?.user != null} actions={actions} writes={writes} available={available} positions={positions} slots={data?.slots} now={now} />;
 
   // Every transaction shows as a toast while it is sent and for a few seconds after it lands.
   const toasts: TxToast[] = actions.log.filter((e) => e.status === "pending" || now * 1000 - e.at < 4_000).slice(0, 3).map((e) => ({
@@ -133,10 +143,12 @@ export function V2Terminal() {
   return (
     <div className="terminal flex min-h-screen flex-col xl:h-screen xl:overflow-hidden">
       <TopBar active="v2" auth={auth} />
-      <MarketBar market={market} onSelect={setMarketIndex} price={indexPrice} day={day} status={status} loading={!data}
+      <MarketBar market={market} onSelect={setMarketIndex} price={indexPrice} day={day} status={status} loading={!data} slots={data?.slots} now={now}
         lastTrade={data?.market && data.market.lastTradePrice > 0n ? priceUsd(data.market.lastTradePrice, market.scale) : null}
         openInterest={data?.market ? sharesOf(data.market.openInterestLong, market.scale) : null} premiumBps={data?.market?.fundingPremiumBps ?? null} />
       {rollupState.error ? <p role="alert" className="shrink-0 border-b border-[var(--t-down)]/40 bg-[var(--t-down)]/10 px-3 py-1.5 text-[12px] text-[var(--t-down)]">Cannot read the rollup: {rollupState.error}</p> : null}
+      <PriceFacts status={status} slot={slot} info={index.get(market.symbol) ?? null} now={now} />
+      {data?.market ? <Notices status={status} info={index.get(market.symbol) ?? null} /> : null}
 
       <main id="main-content" tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none xl:flex-row">
         {/* Chart and the account tables. Owns the slack at xl; fixed height while stacked. */}
@@ -166,6 +178,11 @@ export function V2Terminal() {
         </div>
       </main>
 
+      {/* What a trader should know about this devnet market and cannot read off the numbers. */}
+      <section aria-label="About this market" className="flex shrink-0 flex-col gap-0.5 border-t border-[var(--t-border)] px-4 py-1.5 text-[11.5px] leading-snug text-[var(--t-text-2)]">
+        <p data-testid="liquidity-note">{LIQUIDITY_RULE} {myPosition === 0n ? "All open interest belongs to operator test wallets." : "Open interest is yours and operator test wallets'."}</p>
+        <p data-testid="liquidation-note">{LIQUIDATION_RULE}</p>
+      </section>
       <section aria-label="Equinox status" className="flex h-[32px] shrink-0 items-center gap-4 border-t border-[var(--t-border)] px-4 text-[12px] text-[var(--t-text-3)]">
         <span className="flex items-center gap-1.5">
           <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${status.state === "open" ? "bg-[var(--t-up)]" : "bg-[var(--t-text-2)]"}`} />
@@ -185,17 +202,43 @@ export function V2Terminal() {
   );
 }
 
-function Stat({ label, value, tone }: { label: string; value: string; tone?: "up" | "down" }) {
+/**
+ * Where the price comes from and how old it is, on one line that wraps on a phone. Two ages, side
+ * by side: the keeper stamps its own post time on the board, whatever the age of the issuers'
+ * quotes behind the index.
+ */
+function PriceFacts({ status, slot, info, now }: { status: Status; slot: PriceSlot | undefined; info: IndexInfo | null; now: number }) {
+  const fact = "text-[var(--t-text)]";
+  return (
+    <p className="tnum shrink-0 border-b border-[var(--t-border)] px-3 py-1 text-[11.5px] leading-snug text-[var(--t-text-2)]">
+      Index price on the rollup&apos;s price board: keeper posted{" "}
+      <span data-testid="board-age" className={status.stale ? "text-[var(--t-down)]" : fact} title={`When the keeper last posted this price. The program takes no new position on a post older than ${MAX_PRICE_AGE_SECONDS} s.`}>{status.ageS === null ? "nothing yet" : `${formatAge(status.ageS)} ago`}</span>
+      {" · issuer quotes "}
+      <span data-testid="issuer-age" className={fact} title="Age of the oldest issuer quote the index used, from the Equinox Index service (CoinGecko's last update time).">{info?.asOf ? `${formatAge(Math.max(0, now - info.asOf))} old` : "of unknown age"}</span>
+      {" · confidence "}
+      <span data-testid="confidence" className={fact} title="The board's confidence as a share of the price. Margin rises with it, and the program refuses a post above 1%. What it measures comes from the Equinox Index service.">{slot && slot.price > 0n ? confidenceLabel(slot, info) : "—"}</span>
+    </p>
+  );
+}
+
+/** Why the market is not simply open. Not a live region: the age in a notice changes every second. */
+function Notices({ status, info }: { status: Status; info: IndexInfo | null }) {
+  return marketNotices(status, info).map((notice) => (
+    <p key={notice.slice(0, 24)} data-testid="market-notice" className="shrink-0 border-b border-[var(--t-warn)]/40 bg-[var(--t-warn)]/10 px-3 py-1.5 text-[12px] leading-snug text-[var(--t-warn)]">{notice}</p>
+  ));
+}
+
+function Stat({ label, value, tone, hint, testId }: { label: string; value: string; tone?: "up" | "down"; hint?: string; testId?: string }) {
   const color = tone === "up" ? "text-[var(--t-up)]" : tone === "down" ? "text-[var(--t-down)]" : "text-[var(--t-text)]";
   return (
-    <div className="flex shrink-0 flex-col justify-center gap-0.5">
+    <div className="flex shrink-0 flex-col justify-center gap-0.5" title={hint}>
       <span className="text-[10.5px] leading-none text-[var(--t-text-3)]">{label}</span>
-      <span className={`tnum text-[13px] font-medium leading-none ${color}`}>{value}</span>
+      <span data-testid={testId} className={`tnum text-[13px] font-medium leading-none ${color}`}>{value}</span>
     </div>
   );
 }
 
-function MarketPicker({ market, onSelect }: { market: V2Market; onSelect: (index: number) => void }) {
+function MarketPicker({ market, onSelect, slots, now }: { market: V2Market; onSelect: (index: number) => void; slots: ReadonlyMap<number, PriceSlot> | undefined; now: number }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -223,18 +266,24 @@ function MarketPicker({ market, onSelect }: { market: V2Market; onSelect: (index
       </button>
       {open && (
         <ul role="listbox" aria-label="Markets" className="rise-in absolute left-0 top-[calc(100%+6px)] z-40 w-[280px] overflow-hidden rounded-[8px] border border-[var(--t-border)] bg-[var(--t-surface)] py-1 shadow-2xl">
-          {V2_CONFIG.markets.map((m) => (
-            <li key={m.symbol} role="option" aria-selected={m.index === market.index}>
-              <button type="button" onClick={() => { onSelect(m.index); setOpen(false); }} className="flex w-full items-center gap-3 px-3 py-2 text-left transition-colors hover:bg-[var(--t-surface-3)]">
-                <MarketIcon symbol={m.symbol} size={28} />
-                <span className="flex flex-1 flex-col">
-                  <span className="text-[13px] font-semibold text-[var(--t-text)]">{marketPair(m.symbol)} <span className="text-[10.5px] font-medium text-[var(--t-text-3)]">perp</span></span>
-                  <span className="text-[11px] text-[var(--t-text-3)]">{m.name} · Equinox Index · cross margin</span>
-                </span>
-                {m.index === market.index ? <Check className="h-3.5 w-3.5 text-[var(--t-up)]" /> : <span className="w-3.5" />}
-              </button>
-            </li>
-          ))}
+          {V2_CONFIG.markets.map((m) => {
+            // The mode and price age of every market come from the one price board read.
+            const slot = slots?.get(m.index);
+            const listed = slot ? marketStatus(slot.mode, 0, slot, now) : null;
+            return (
+              <li key={m.symbol} role="option" aria-selected={m.index === market.index}>
+                <button type="button" onClick={() => { onSelect(m.index); setOpen(false); }} className="flex w-full items-center gap-3 px-3 py-2 text-left transition-colors hover:bg-[var(--t-surface-3)]">
+                  <MarketIcon symbol={m.symbol} size={28} />
+                  <span className="flex flex-1 flex-col">
+                    <span className="text-[13px] font-semibold text-[var(--t-text)]">{marketPair(m.symbol)} <span className="text-[10.5px] font-medium text-[var(--t-text-3)]">perp</span></span>
+                    <span className="text-[11px] text-[var(--t-text-3)]">{m.name} · Equinox Index · cross margin</span>
+                    {listed ? <span data-testid="market-mode" className={`text-[11px] ${listed.state === "open" ? "text-[var(--t-up)]" : "text-[var(--t-warn)]"}`}>{listed.label}</span> : null}
+                  </span>
+                  {m.index === market.index ? <Check className="h-3.5 w-3.5 text-[var(--t-up)]" /> : <span className="w-3.5" />}
+                </button>
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>
@@ -242,8 +291,9 @@ function MarketPicker({ market, onSelect }: { market: V2Market; onSelect: (index
 }
 
 /** Full-width market header, as on the v1 terminal: picker, index price, its move and the market's facts. */
-function MarketBar({ market, onSelect, price, day, status, loading, lastTrade, openInterest, premiumBps }: {
+function MarketBar({ market, onSelect, price, day, status, loading, slots, now, lastTrade, openInterest, premiumBps }: {
   market: V2Market; onSelect: (index: number) => void; price: number | null; day: ReturnType<typeof windowStats>; status: Status; loading: boolean;
+  slots: ReadonlyMap<number, PriceSlot> | undefined; now: number;
   lastTrade: number | null; openInterest: number | null; premiumBps: bigint | null;
 }) {
   const text = price === null ? "—" : price.toFixed(2);
@@ -252,7 +302,7 @@ function MarketBar({ market, onSelect, price, day, status, loading, lastTrade, o
   const span = `${day?.hours ?? 24}h`;
   return (
     <section aria-label="Market summary" className="flex h-[56px] shrink-0 items-center gap-3 border-b border-[var(--t-border)] px-3 sm:gap-5">
-      <MarketPicker market={market} onSelect={onSelect} />
+      <MarketPicker market={market} onSelect={onSelect} slots={slots} now={now} />
       <div className="flex shrink-0 items-baseline gap-2.5">
         <span ref={priceRef} data-testid="index-price" className={`tnum text-[22px] font-semibold leading-none tracking-tight ${price === null ? "text-[var(--t-text-3)]" : up === null ? "text-[var(--t-text)]" : up ? "text-[var(--t-up)]" : "text-[var(--t-down)]"}`}>{text}</span>
         {day && up !== null && (
@@ -265,7 +315,7 @@ function MarketBar({ market, onSelect, price, day, status, loading, lastTrade, o
       <div role="group" aria-label="Market stats" tabIndex={0} className="flex min-w-0 items-center gap-6 overflow-x-auto [scrollbar-width:none]">
         <Stat label={`${span} High`} value={day ? day.high.toFixed(2) : "—"} />
         <Stat label={`${span} Low`} value={day ? day.low.toFixed(2) : "—"} />
-        <Stat label="Market" value={loading ? "—" : status.label} tone={loading ? undefined : STATUS_TONE[status.state]} />
+        <Stat label="Market" value={loading ? "—" : status.label} tone={loading ? undefined : STATUS_TONE[status.state]} hint="The market's mode and the age of its price, read from the rollup." testId="market-status" />
         <Stat label="Last trade" value={lastTrade === null ? "—" : lastTrade.toFixed(2)} />
         <Stat label="Open interest" value={openInterest === null ? "—" : `${formatShares(openInterest)} shares`} />
         <Stat label="Funding / 8h" value={premiumBps === null ? "—" : `${(Number(premiumBps) / 100).toFixed(2)}%`} tone={premiumBps === null || premiumBps === 0n ? undefined : premiumBps > 0n ? "down" : "up"} />
@@ -311,7 +361,10 @@ function Ticket({ slippageBps, onSlippage, stale, market, owner, status, signing
     side: sideCode, price: limit, quantity, mark, imrBps: marginBps, free: available, position, status,
     filled: preview?.filled, resting: immediate ? 0n : preview?.remaining,
   };
+  // Checked before the book: a market closed to new positions may well have an empty one.
+  const closed = owner ? reduceOnlyRefusal(status, sideCode, position) : null;
   const problem = stale ? "Waiting for a fresh order book."
+    : closed ? closed
     : isMarket && !touch ? "No orders on this side. Try a limit order."
     : isMarket && !limit ? "No valid price at this slippage."
     : !isMarket && price && !limit ? "Enter a valid limit price."
@@ -440,10 +493,13 @@ function Ticket({ slippageBps, onSlippage, stale, market, owner, status, signing
   );
 }
 
-function Account({ auth, owner, signingReady, base, summary, hasRollupAccount, actions, writes, available }: {
+function Account({ auth, owner, signingReady, base, summary, hasRollupAccount, actions, writes, available, positions, slots, now }: {
   auth: ReturnType<typeof useAppAuth>; owner: string | null; signingReady: boolean; base: import("./chain").Base | null; summary: ReturnType<typeof accountSummary>;
   hasRollupAccount: boolean; actions: Actions; writes: boolean; available: bigint;
+  positions: ReturnType<typeof positionViews>; slots: ReadonlyMap<number, PriceSlot> | undefined; now: number;
 }) {
+  // A stale price in any market the account holds freezes its withdrawals (custody.rs, `StalePrice`).
+  const frozenBy = staleHoldings(positions, slots ?? new Map(), now).map((held) => V2_CONFIG.markets.find((m) => m.index === held)?.name ?? `market ${held}`);
   const [deposit, setDeposit] = useState("");
   const [withdraw, setWithdraw] = useState("");
   const [faucet, setFaucet] = useState<{ busy: boolean; message: string | null }>({ busy: false, message: null });
@@ -489,7 +545,7 @@ function Account({ auth, owner, signingReady, base, summary, hasRollupAccount, a
     {wallet}
     <p className="text-[12px] leading-relaxed text-[var(--t-text-2)]">Open your trading account once. It costs about 0.01 SOL of rent and delegation deposits, most of it returned when you close the account.</p>
     {!signingReady ? <p className="text-[11.5px] text-[var(--t-text-2)]">Finishing sign-in…{auth.authError ? ` ${auth.authError}` : ""}</p> : null}
-    {lowSol ? <p className="text-[11.5px] text-[var(--t-warn)]">You need about 0.015 devnet SOL. Press Get test funds, or use <a className="underline" href="https://faucet.solana.com" target="_blank" rel="noreferrer">faucet.solana.com</a>.</p> : null}
+    {lowSol ? <p className="text-[11.5px] text-[var(--t-warn)]">You need about 0.01 devnet SOL. Press Get test funds, or use <a className="underline" href="https://faucet.solana.com" target="_blank" rel="noreferrer">faucet.solana.com</a>.</p> : null}
     <button type="button" className={BUTTON_PRIMARY} disabled={!writes || actions.busy || lowSol}
       onClick={() => void actions.run("Open trading account", "L1", async () => [await v2.ix.openAccount({ owner: address(owner), rollup })])}>
       {actions.busy ? "Opening…" : "Open trading account"}
@@ -508,8 +564,9 @@ function Account({ auth, owner, signingReady, base, summary, hasRollupAccount, a
       {tile("Unrealised PnL", formatUsd(usd(summary.pnl)), "At the index price", summary.pnl > 0n ? "text-[var(--t-up)]" : summary.pnl < 0n ? "text-[var(--t-down)]" : undefined)}
       {tile("Withdrawn", formatUsd(usd(summary.paid)), "Paid to your wallet")}
       {summary.pendingDeposit > 0n ? tile("Deposit pending", formatUsd(usd(summary.pendingDeposit)), "Credited by your next order") : null}
-      {summary.withdrawing > 0n ? tile("Payout pending", formatUsd(usd(summary.withdrawing)), "Paid at the next checkpoint") : null}
+      {summary.withdrawing > 0n ? tile("Payout pending", formatUsd(usd(summary.withdrawing)), "After the next checkpoint") : null}
     </div>
+    {summary.withdrawing > 0n ? <p data-testid="payout-note" className="text-[11.5px] leading-relaxed text-[var(--t-text-2)]">{PAYOUT_RULE}</p> : null}
     <div className="grid grid-cols-2 gap-2">
       <div className="flex min-w-0 flex-col gap-1.5">
         <label htmlFor="v2-deposit" className={LABEL}>Deposit (L1)</label>
@@ -520,15 +577,16 @@ function Account({ auth, owner, signingReady, base, summary, hasRollupAccount, a
         </button>
       </div>
       <div className="flex min-w-0 flex-col gap-1.5">
-        <label htmlFor="v2-withdraw" className={LABEL}>Withdraw <InfoTip text="Debits your collateral in the rollup at once. The USDC arrives on L1 when the checkpoint that covers it commits, normally a few seconds." /></label>
+        <label htmlFor="v2-withdraw" className={LABEL}>Withdraw <InfoTip text={`Debits your collateral in the rollup at once. ${PAYOUT_RULE}`} /></label>
         <div className="relative"><input id="v2-withdraw" type="number" inputMode="decimal" step="0.000001" placeholder="0" value={withdraw} onChange={(e) => setWithdraw(e.target.value)} className={INPUT} /><span className={SUFFIX}>USDC</span></div>
-        <button type="button" className={BUTTON} disabled={!writes || actions.busy || !hasRollupAccount || !withdrawAtoms || withdrawAtoms > available}
+        <button type="button" className={BUTTON} disabled={!writes || actions.busy || !hasRollupAccount || !withdrawAtoms || withdrawAtoms > available || frozenBy.length > 0}
           onClick={() => void actions.run(`Withdraw ${withdraw} USDC`, "Rollup", async () => [await v2.ix.requestWithdrawal({ owner: address(owner), mint, amount: withdrawAtoms!, rollup })]).then((ok) => ok && setWithdraw(""))}>
           Withdraw
         </button>
       </div>
     </div>
     {amountProblem ? <p className="text-[11.5px] text-[var(--t-warn)]">{amountProblem}</p> : null}
+    {frozenBy.length > 0 ? <p data-testid="withdraw-frozen" className="text-[11.5px] leading-relaxed text-[var(--t-warn)]">Withdrawals wait: you hold a position in {frozenBy.join(" and ")}, whose index price is stale. They resume when the keeper posts a fresh price.</p> : null}
   </>, getFunds);
 }
 

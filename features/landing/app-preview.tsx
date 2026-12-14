@@ -1,29 +1,42 @@
 "use client";
 /* eslint-disable @next/next/no-img-element -- static logos */
 
-// The landing's floating app window: a small, live copy of the terminal in
-// its own design tokens (`terminal dark`). The TSLA book streams from the
-// MagicBlock rollup, transactions and pre-IPO prices come from the market-maker
-// service, the chart is Pyth history; only the Portfolio tab is an example.
+// The landing's floating app window: a small, live copy of the v2 terminal in
+// its own design tokens (`terminal dark`). The index price, the order book and
+// the fills are read from the v2 exchange in the MagicBlock rollup and the chart
+// from the Equinox Index history (landing-view.tsx does the reading); the Launch
+// and Portfolio tabs are examples and say so.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { BrandMark } from "@/components/ui/brand-mark";
-import { publicMarketApiUrl } from "@/lib/demo-config";
-import { MM_SERVICE_URL, V3_MARKETS, marketBase, marketLogo, marketPair } from "@/lib/v3-markets";
-import type { ErTxSample } from "@/lib/er-latency";
-import type { Candle } from "@/features/trading/use-candles";
-import { useV3Book, type BookLevel } from "@/features/trading/use-v3-book";
-import { ArchitectureScreen } from "./architecture-screen";
+import { marketBase, marketLogo, marketPair } from "@/lib/v3-markets";
+import type { Candle, windowStats } from "@/features/v2/model";
 import css from "./preview.module.css";
+
+export interface BookLevel { price: number; size: number }
+/** One v2 market as its slot on the rollup's price board says. Null fields: not read yet. */
+export interface MarketFacts { symbol: string; name: string; price: number | null; status: string | null; open: boolean }
 
 export interface PerpDemoData {
   symbol: string;
   name: string;
+  /** The index price on the price board. */
   price: number | null;
+  /** The Equinox Index history (up to a day), as 15-minute candles. */
   candles: Candle[];
-  maxLeverage: number;
+  /** High, low and change over that history, and the hours it really covers. */
+  stats: ReturnType<typeof windowStats>;
+  /** The initial margin rate the program applies to this market now, in bps. */
   initialMarginBps: number;
+  bids: BookLevel[];
+  asks: BookLevel[];
+  /** The market's latest fills, newest first, from its fill ring. */
+  fills: { id: string; price: number; size: number; buy: boolean }[];
+  /** The rollup has answered. */
+  read: boolean;
+  /** Every v2 market, for the tabs that show more than this one. */
+  markets: MarketFacts[];
 }
 
 export const PREVIEW_TABS = [
@@ -31,7 +44,6 @@ export const PREVIEW_TABS = [
   { id: "pre-ipo", label: "Pre-IPO" },
   { id: "launch", label: "Launch" },
   { id: "portfolio", label: "Portfolio" },
-  { id: "architecture", label: "Architecture" },
 ] as const;
 export type TabId = (typeof PREVIEW_TABS)[number]["id"];
 
@@ -41,53 +53,11 @@ const BOOK_LEVELS = 8;
 const FEED_ROWS = 6;
 const DEMO_AMOUNT = 250;
 const DEMO_LEVERAGE = 3;
-const KIND: Record<string, string> = { quote: "Quote", replace: "Requote", cancel: "Cancel", take: "Taker fill" };
-const TSLA = V3_MARKETS.find((m) => m.symbol === "TSLA-PERP") ?? V3_MARKETS[0];
-const PRE_IPO = V3_MARKETS.filter((m) => m.kind === "pre-ipo");
+/** Tesla is the one listed company among the v2 markets. */
+const LISTED = "TSLA-PERP";
 
 const USD = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const MIN_SEC = new Intl.DateTimeFormat([], { hour12: false, minute: "2-digit", second: "2-digit" });
 const usd = (n: number | null | undefined) => (n == null ? "—" : `$${USD.format(n)}`);
-
-/** Market-maker service: recent rollup transactions (live over SSE) and each market's last price. */
-function useMakerFeed(enabled: boolean) {
-  const [rows, setRows] = useState<ErTxSample[]>([]);
-  const [prices, setPrices] = useState<Record<string, { price: number; resting: number }>>({});
-  const arrivals = useRef<number[]>([]);
-  const [rate, setRate] = useState<number | null>(null);
-
-  useEffect(() => {
-    if (!enabled || !MM_SERVICE_URL) return;
-    let stopped = false;
-    const status = () => {
-      if (document.hidden) return;
-      void fetch(`${MM_SERVICE_URL}/v1/mm/status`).then((r) => r.json()).then((s: { recent?: ErTxSample[]; markets?: Record<string, { lastPrice?: number; resting?: number }> }) => {
-        if (stopped) return;
-        setRows((current) => (current.length ? current : (s.recent ?? []).filter((r) => r.ok).slice(0, FEED_ROWS)));
-        setPrices(Object.fromEntries(Object.entries(s.markets ?? {}).map(([k, v]) => [k, { price: v.lastPrice ?? 0, resting: v.resting ?? 0 }])));
-      }).catch(() => undefined);
-    };
-    status();
-    const timer = setInterval(status, 10_000);
-    const stream = new EventSource(`${MM_SERVICE_URL}/v1/mm/stream`);
-    stream.addEventListener("tx", (event) => {
-      const row = JSON.parse((event as MessageEvent<string>).data) as ErTxSample;
-      if (!row.ok) return;
-      arrivals.current.push(Date.now());
-      setRows((current) => (current.some((r) => r.signature === row.signature) ? current : [row, ...current].slice(0, FEED_ROWS)));
-    });
-    // Transactions per second over the last 10 s of the stream.
-    const meter = setInterval(() => {
-      const cutoff = Date.now() - 10_000;
-      arrivals.current = arrivals.current.filter((t) => t > cutoff);
-      if (arrivals.current.length) setRate(arrivals.current.length / 10);
-    }, 1_000);
-    return () => { stopped = true; clearInterval(timer); clearInterval(meter); stream.close(); };
-  }, [enabled]);
-
-  const times = rows.flatMap((r) => (r.blockMs ?? r.ms) ?? []).sort((a, b) => a - b);
-  return { rows, prices, rate, blockMs: times.length ? times[Math.floor(times.length / 2)] : null };
-}
 
 function MarketLogo({ symbol, size = 22 }: { symbol: string; size?: number }) {
   const src = marketLogo(symbol);
@@ -124,10 +94,8 @@ export function AppPreview({ demo, tab, setTab, touring, stopTour }: { demo: Per
 
   const choose = (id: TabId) => { stopTour(); setTab(id); };
 
-  const feed = useMakerFeed(revealed);
-  // The book streams once the window is on screen (kept across tabs: no reconnect on return).
-  const book = useV3Book(publicMarketApiUrl, revealed ? TSLA.core : undefined, true);
   const showProgress = touring && inView;
+  const status = demo.markets.find((m) => m.symbol === demo.symbol)?.status ?? null;
 
   return (
     <div ref={panelRef} className={`${css.panel} ${revealed ? css.revealed : ""} terminal dark`}>
@@ -150,23 +118,22 @@ export function AppPreview({ demo, tab, setTab, touring, stopTour }: { demo: Per
           ))}
         </nav>
         <span className={css.barRight}>
-          <span className={css.speed} title="Market-maker transactions confirmed in the rollup, per second">
+          <span className={css.speed} title={`${demo.name}: the market's mode and the age of its price, read from the rollup's price board`}>
             <span className={css.dot} aria-hidden />
-            <span className="tnum">{feed.rate === null ? "live" : `${feed.rate.toFixed(1)} tx/s`}</span>
+            <span>{status ?? "reading the rollup…"}</span>
           </span>
-          <Link href="/trade" className={css.launch}>Launch App</Link>
+          <Link href="/v2" className={css.launch}>Launch App</Link>
         </span>
       </header>
 
       <div id="preview-screen" role="tabpanel" aria-labelledby={`tab-${tab}`} className={css.screens}>
         <div key={tab} className={css.screen}>
-          {tab === "trade" && <TradeScreen demo={demo} bids={book.bids} asks={book.asks} live={book.status === "live"} active={revealed} />}
-          {tab === "pre-ipo" && <PreIpoScreen prices={feed.prices} />}
+          {tab === "trade" && <TradeScreen demo={demo} active={revealed} />}
+          {tab === "pre-ipo" && <PreIpoScreen markets={demo.markets.filter((m) => m.symbol !== LISTED)} />}
           {tab === "launch" && <LaunchScreen />}
-          {tab === "portfolio" && <PortfolioScreen price={demo.price} />}
-          {tab === "architecture" && <ArchitectureScreen rate={feed.rate} blockMs={feed.blockMs} />}
+          {tab === "portfolio" && <PortfolioScreen price={demo.markets.find((m) => m.symbol === LISTED)?.price ?? null} />}
         </div>
-        <Feed rows={feed.rows} />
+        <Feed demo={demo} />
       </div>
     </div>
   );
@@ -174,39 +141,35 @@ export function AppPreview({ demo, tab, setTab, touring, stopTour }: { demo: Per
 
 /* ---------------------------------------------------------------- Trade */
 
-function TradeScreen({ demo, bids, asks, live, active }: { demo: PerpDemoData; bids: BookLevel[]; asks: BookLevel[]; live: boolean; active: boolean }) {
-  const day = demo.candles.slice(-24);
-  const change = day.length >= 2 && day[0].o > 0 ? ((day.at(-1)!.c - day[0].o) / day[0].o) * 100 : null;
-  const high = day.length ? Math.max(...day.map((c) => c.h)) : null;
-  const low = day.length ? Math.min(...day.map((c) => c.l)) : null;
-  const mid = bids[0] && asks[0] ? (bids[0].price + asks[0].price) / 2 : null;
-  const price = mid ?? demo.price;
-  const up = (change ?? 0) >= 0;
+function TradeScreen({ demo, active }: { demo: PerpDemoData; active: boolean }) {
+  const { bids, asks, stats } = demo;
+  const up = (stats?.change ?? 0) >= 0;
+  const span = `${stats?.hours ?? 24}h`;
 
   return (
     <div>
       <div className={css.marketBar}>
         <span className={css.pair}><MarketLogo symbol={demo.symbol} /><span>{marketPair(demo.symbol)}</span><span className={css.perp}>PERP</span></span>
-        <span className={`${css.lastPrice} tnum`} data-up={up}>{price === null ? "—" : USD.format(price)}</span>
-        {change !== null && <span className={`${css.change} tnum`} data-up={up}>{up ? "+" : "−"}{Math.abs(change).toFixed(2)}%</span>}
-        <span className={css.stat}><span>24h High</span><b className="tnum">{high === null ? "—" : USD.format(high)}</b></span>
-        <span className={css.stat}><span>24h Low</span><b className="tnum">{low === null ? "—" : USD.format(low)}</b></span>
-        <span className={css.stat}><span>Oracle</span><b>Pyth</b></span>
+        <span className={`${css.lastPrice} tnum`} data-up={up}>{demo.price === null ? "—" : USD.format(demo.price)}</span>
+        {stats && <span className={`${css.change} tnum`} data-up={up}>{up ? "+" : "−"}{Math.abs(stats.changePct).toFixed(2)}%</span>}
+        <span className={css.stat}><span>{span} High</span><b className="tnum">{stats ? USD.format(stats.high) : "—"}</b></span>
+        <span className={css.stat}><span>{span} Low</span><b className="tnum">{stats ? USD.format(stats.low) : "—"}</b></span>
+        <span className={css.stat}><span>Price</span><b>Equinox Index</b></span>
       </div>
 
       <div className={css.grid}>
         <section className={css.chartCol} aria-label="Price chart">
-          <div className={css.head}><span className={css.headTab} data-active="true">Chart</span><span className={css.headTab}>Depth</span><span className={css.headNote}>1H · Pyth history</span></div>
-          <PriceChart candles={demo.candles.slice(-24 * 7)} up={up} active={active} />
+          <div className={css.head}><span className={css.headTab} data-active="true">Chart</span><span className={css.headTab}>Depth</span><span className={css.headNote}>15m · Equinox Index history</span></div>
+          <PriceChart candles={demo.candles} up={up} active={active} />
         </section>
 
         <section className={css.bookCol} aria-label="Order book">
           <div className={css.head}><span className={css.headTab} data-active="true">Book</span><span className={css.chip}>MagicBlock rollup</span></div>
-          <Book bids={bids} asks={asks} live={live} />
+          <Book bids={bids} asks={asks} read={demo.read} />
         </section>
 
         <section className={css.ticketCol} aria-label="Order ticket">
-          <Ticket demo={demo} price={price} />
+          <Ticket demo={demo} />
         </section>
       </div>
 
@@ -214,27 +177,27 @@ function TradeScreen({ demo, bids, asks, live, active }: { demo: PerpDemoData; b
   );
 }
 
-/** The market maker's rollup transactions, live: shown under every tab. */
-function Feed({ rows }: { rows: ErTxSample[] }) {
+/** The market's latest fills, from its fill ring in the rollup: shown under every tab. */
+function Feed({ demo }: { demo: PerpDemoData }) {
+  const rows = demo.fills.slice(0, FEED_ROWS);
   return (
-    <section className={css.feed} aria-label="Live rollup transactions">
+    <section className={css.feed} aria-label="Latest fills in the rollup">
       <div className={css.head}>
         <span className={css.dot} aria-hidden />
-        <span className={css.feedTitle}>Delegated session · live</span>
-        <span className={css.headNote}>each row: sent → in a rollup block</span>
+        <span className={css.feedTitle}>Latest fills · {demo.name}</span>
+        <span className={css.headNote}>Quotes: operator test bot. Open interest: operator test wallets.</span>
       </div>
       <div className={css.feedRows}>
-        {rows.length === 0 && <span className={css.muted}>connecting to the market maker…</span>}
-        {rows.map((row, i) => (
-          <div key={row.signature} className={`${css.txCard} glass-card ${i === 0 ? "card-enter" : ""}`}>
-            <span className={`${css.muted} tnum`}>{MIN_SEC.format(row.at)}</span>
+        {rows.length === 0 && <span className={css.muted}>{demo.read ? "no fills in this market's ring yet" : "reading the rollup…"}</span>}
+        {rows.map((row) => (
+          <div key={row.id} className={`${css.txCard} glass-card`}>
+            {/* The card's grid is label, detail, badge. A fill carries no time and no latency, so there is no badge. */}
+            <span className={css.muted}>Fill</span>
             <span className={css.txWhat}>
-              <b>{KIND[row.kind] ?? row.kind}</b>
-              {row.side && <span className="tnum" data-side={row.side}> {row.side === "bid" ? "B" : "S"} {row.quantity}</span>}
-              {row.price != null && <span className={`${css.muted} tnum`}> @ {USD.format(row.price)}</span>}
-              <span className={css.txMarket}>{marketBase(row.market ?? "TSLA-PERP")}</span>
+              <span className="tnum" data-side={row.buy ? "bid" : "ask"}>{row.buy ? "B" : "S"} {row.size.toFixed(2)}</span>
+              <span className={`${css.muted} tnum`}> @ {USD.format(row.price)}</span>
+              <span className={css.txMarket}>{marketBase(demo.symbol)}</span>
             </span>
-            <span className={`${css.ms} tnum`}>{row.blockMs ?? row.ms ?? "—"} ms</span>
           </div>
         ))}
       </div>
@@ -254,7 +217,7 @@ function PriceChart({ candles, up, active }: { candles: Candle[]; up: boolean; a
     const ticks = [0.15, 0.5, 0.85].map((k) => lo - pad + (hi - lo + pad * 2) * (1 - k));
     return { line, area: `${line} L${x(candles.length - 1).toFixed(1)},${H} L0,${H} Z`, ticks, y, lastY: y(candles.at(-1)!.c) };
   }, [candles]);
-  if (!chart) return <div className={css.chartEmpty}>loading Pyth history…</div>;
+  if (!chart) return <div className={css.chartEmpty}>loading the index history…</div>;
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className={css.chart} data-up={up} aria-hidden>
       <defs>
@@ -276,7 +239,7 @@ function PriceChart({ candles, up, active }: { candles: Candle[]; up: boolean; a
   );
 }
 
-function Book({ bids, asks, live }: { bids: BookLevel[]; asks: BookLevel[]; live: boolean }) {
+function Book({ bids, asks, read }: { bids: BookLevel[]; asks: BookLevel[]; read: boolean }) {
   const side = (levels: BookLevel[]) => {
     let total = 0;
     return levels.slice(0, BOOK_LEVELS).map((l) => ({ ...l, total: (total += l.size) }));
@@ -288,11 +251,11 @@ function Book({ bids, asks, live }: { bids: BookLevel[]; asks: BookLevel[]; live
   const row = (l: { price: number; size: number; total: number }, kind: "bid" | "ask") => (
     <div key={`${kind}-${l.price}`} className={css.level} data-side={kind} style={{ ["--depth" as string]: `${(l.total / max) * 100}%` }}>
       <span className="tnum">{USD.format(l.price)}</span>
-      <span className="tnum">{l.size}</span>
-      <span className="tnum">{l.total}</span>
+      <span className="tnum">{l.size.toFixed(2)}</span>
+      <span className="tnum">{l.total.toFixed(2)}</span>
     </div>
   );
-  if (!live && !a.length && !b.length) return <div className={css.bookEmpty}>{"connecting to the rollup…"}</div>;
+  if (!a.length && !b.length) return <div className={css.bookEmpty}>{read ? "no resting orders in this market" : "reading the rollup…"}</div>;
   return (
     <div className={css.book}>
       <div className={css.levelHead}><span>Price</span><span>Size</span><span>Total</span></div>
@@ -303,7 +266,11 @@ function Book({ bids, asks, live }: { bids: BookLevel[]; asks: BookLevel[]; live
   );
 }
 
-function Ticket({ demo, price }: { demo: PerpDemoData; price: number | null }) {
+function Ticket({ demo }: { demo: PerpDemoData }) {
+  const price = demo.price;
+  // What the program allows now: the margin rate rises with the index confidence.
+  const maxLeverage = Math.max(1, Math.floor(10_000 / demo.initialMarginBps));
+  const leverage = Math.min(DEMO_LEVERAGE, maxLeverage);
   const [side, setSide] = useState<"long" | "short">("long");
   const [amount, setAmount] = useState(0);
   useEffect(() => {
@@ -319,7 +286,7 @@ function Ticket({ demo, price }: { demo: PerpDemoData; price: number | null }) {
     return () => cancelAnimationFrame(raf);
   }, []);
   const base = marketBase(demo.symbol);
-  const size = price ? Math.floor((amount * DEMO_LEVERAGE) / price) : 0;
+  const size = price ? Math.floor((amount * leverage) / price) : 0;
   const notional = price ? size * price : 0;
   return (
     <>
@@ -331,15 +298,15 @@ function Ticket({ demo, price }: { demo: PerpDemoData; price: number | null }) {
         </div>
         <label className={css.fieldLabel}>Amount</label>
         <div className={css.field}><span className="tnum">{USD.format(amount)}</span><span className={css.muted}>USDC</span></div>
-        <div className={css.fieldLabel}><span>Size multiplier</span><span className={`${css.accentText} tnum`}>{DEMO_LEVERAGE.toFixed(1)}×</span></div>
-        <div className={css.slider} aria-hidden><span style={{ width: `${((DEMO_LEVERAGE - 1) / (demo.maxLeverage - 1)) * 100}%` }} /></div>
+        <div className={css.fieldLabel}><span>Size multiplier</span><span className={`${css.accentText} tnum`}>{leverage.toFixed(1)}×</span></div>
+        <div className={css.slider} aria-hidden><span style={{ width: `${maxLeverage > 1 ? ((leverage - 1) / (maxLeverage - 1)) * 100 : 100}%` }} /></div>
         <dl className={css.calc}>
           <div><dt>Size</dt><dd className="tnum">{size} {base}</dd></div>
           <div><dt>Notional</dt><dd className="tnum">{usd(notional)}</dd></div>
           <div><dt>Initial margin</dt><dd className="tnum">{usd((notional * demo.initialMarginBps) / 10_000)}</dd></div>
         </dl>
-        <Link href="/trade" className={css.place} data-side={side}>Place order · {side === "long" ? "Long" : "Short"} {size} {base}</Link>
-        <p className={css.fine}>Signed silently by your trading key, matched in the rollup.</p>
+        <Link href="/v2" className={css.place} data-side={side}>Place order · {side === "long" ? "Long" : "Short"} {size} {base}</Link>
+        <p className={css.fine}>An example order. On the terminal your wallet signs, or a one-click key you approve once.</p>
       </div>
     </>
   );
@@ -347,31 +314,23 @@ function Ticket({ demo, price }: { demo: PerpDemoData; price: number | null }) {
 
 /* -------------------------------------------------------------- Pre-IPO */
 
-function PreIpoScreen({ prices }: { prices: Record<string, { price: number; resting: number }> }) {
+function PreIpoScreen({ markets }: { markets: MarketFacts[] }) {
   return (
     <div className={css.pad}>
       <div className={css.screenHead}>
-        <div><h3>Pre-IPO perpetuals</h3><p className={css.muted}>Priced on-chain from PreStocks tokens, matched in the rollup like TSLA.</p></div>
-        <span className={css.chip}><img src="/landing/prestocks.png" alt="" width={14} height={14} className={css.logo} />PreStocks</span>
+        <div><h3>Pre-IPO perpetuals</h3><p className={css.muted}>Each trades on the Equinox Index: one price from every issuer&apos;s token for that company.</p></div>
+        <a className={css.chip} href="https://www.coingecko.com/en/api" target="_blank" rel="noopener noreferrer">Powered by CoinGecko</a>
       </div>
       <div className={css.cards}>
-        {PRE_IPO.map((m) => {
-          const live = prices[m.symbol];
-          return (
-            <Link key={m.symbol} href={`/trade?market=${m.symbol}`} className={`${css.marketCard} glass-card`}>
-              <span className={css.pair}><MarketLogo symbol={m.symbol} size={26} /><span>{marketPair(m.symbol)}</span><span className={css.perp}>PERP</span></span>
-              <span className={`${css.cardPrice} tnum`}>{usd(live?.price)}</span>
-              <span className={css.muted}>{live ? <><span className="tnum">{live.resting}</span> resting orders · 5× max</> : "loading…"}</span>
-              <span className={css.cardActions}><span data-side="long">Long</span><span data-side="short">Short</span></span>
-            </Link>
-          );
-        })}
+        {markets.map((m) => (
+          <Link key={m.symbol} href="/v2" className={`${css.marketCard} glass-card`}>
+            <span className={css.pair}><MarketLogo symbol={m.symbol} size={26} /><span>{marketPair(m.symbol)}</span><span className={css.perp}>PERP</span></span>
+            <span className={`${css.cardPrice} tnum`}>{usd(m.price)}</span>
+            <span className={css.muted}>{m.status ?? "reading the rollup…"}</span>
+            {m.open ? <span className={css.cardActions}><span data-side="long">Long</span><span data-side="short">Short</span></span> : null}
+          </Link>
+        ))}
       </div>
-      <Link href="/pre-ipo" className={`${css.basket} glass-card`}>
-        <span className={css.basketLogos}>{["OPENAI-PERP", "ANTHROPIC-PERP"].map((s) => <MarketLogo key={s} symbol={s} size={24} />)}</span>
-        <span><b>AI labs basket</b><span className={css.muted}> · OpenAI + Anthropic, both legs in one click</span></span>
-        <span className={css.accentText}>Open baskets →</span>
-      </Link>
     </div>
   );
 }
@@ -423,7 +382,7 @@ function LaunchScreen() {
                     </span>
                     <span className={css.launchFoot}>
                       <span className={css.preset}>{r.preset}</span>
-                      {graduated ? <span className={css.accentText}>DAMM v2 · perp-ready</span> : <span className={css.quickBuy}>⚡ $25</span>}
+                      {graduated ? <span className={css.accentText}>DAMM v2</span> : <span className={css.quickBuy}>⚡ $25</span>}
                     </span>
                   </span>
                 </article>
@@ -432,7 +391,7 @@ function LaunchScreen() {
           </section>
         ))}
       </div>
-      <p className={css.fine}>Example launches. A graduated pool can be listed as an Equinox perp priced from that pool.</p>
+      <p className={css.fine}>Example launches.</p>
     </div>
   );
 }
@@ -446,7 +405,7 @@ function PortfolioScreen({ price }: { price: number | null }) {
   return (
     <div className={css.pad}>
       <div className={css.screenHead}>
-        <div><h3>Portfolio</h3><p className={css.muted}>An example account, marked at the live TSLA price.</p></div>
+        <div><h3>Portfolio</h3><p className={css.muted}>An example account, marked at the TSLA index price on the board.</p></div>
         <span className={css.chip}>Example</span>
       </div>
       <div className={css.summary}>
@@ -459,7 +418,7 @@ function PortfolioScreen({ price }: { price: number | null }) {
         <div className={css.positionTop}>
           <span className={css.pair}><MarketLogo symbol="TSLA-PERP" /><span>TSLA/USDC</span><span className={css.long}>Long {size}</span><span className={css.muted}>{((size * mark) / collateral).toFixed(1)}×</span></span>
           <span className={`${css.pnl} tnum`} data-up={pnl >= 0}>{pnl >= 0 ? "+" : "−"}{usd(Math.abs(pnl))} ({((pnl / collateral) * 100).toFixed(1)}%)</span>
-          <span className={css.positionBtns}><span>50%</span><span data-close>Close</span></span>
+          <span className={css.positionBtns}><span data-close>Close</span></span>
         </div>
         <div className={css.positionStats}>
           {[["Value", usd(size * mark)], ["Entry", USD.format(entry)], ["Mark", USD.format(mark)], ["Collateral", usd(collateral)]].map(([k, v]) => <span key={k}><span className={css.muted}>{k}</span> <span className="tnum">{v}</span></span>)}
@@ -471,7 +430,7 @@ function PortfolioScreen({ price }: { price: number | null }) {
         <span className={css.pair}><MarketLogo symbol="OPENAI-PERP" size={20} /><span>OPENAI/USDC</span></span>
         <span className={css.muted}>Limit · Buy</span>
         <span className="tnum">1 @ {usd(1300)}</span>
-        <span className={css.positionBtns}><span>Replace</span><span>Cancel</span></span>
+        <span className={css.positionBtns}><span>Cancel</span></span>
       </div>
     </div>
   );

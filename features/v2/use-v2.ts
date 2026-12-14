@@ -5,7 +5,7 @@ import type { Instruction } from "@solana/kit";
 import type { WalletBoundary } from "@/lib/execution-boundary";
 import { er, execute, fetchBase, fetchRollup, l1, type Base, type Rollup } from "./chain";
 import { V2_CONFIG } from "./config";
-import type { IndexPoint } from "./model";
+import { indexInfo, type IndexInfo, type IndexPoint } from "./model";
 
 /**
  * Calls `read` now and every `intervalMs`. A change of `key` drops the old value; `refresh`
@@ -43,9 +43,9 @@ function usePolled<T>(read: () => Promise<T>, intervalMs: number, key: string) {
   return { data: state.key === key ? state.value : null, error: state.key === key ? state.error : null, refresh };
 }
 
-/** Prices, the book and the viewer's account, from the rollup once a second. */
-export function useRollup(index: number, owner: string | null) {
-  return usePolled<Rollup>(() => fetchRollup(index, owner), 1000, `${index}:${owner ?? ""}`);
+/** Prices, the book and the viewer's account, from the rollup once a second (slower where nobody trades, as on the home page). */
+export function useRollup(index: number, owner: string | null, intervalMs = 1000) {
+  return usePolled<Rollup>(() => fetchRollup(index, owner), intervalMs, `${index}:${owner ?? ""}`);
 }
 
 /** Wallet balances and deposits on L1, every four seconds. */
@@ -126,4 +126,32 @@ export function useIndexHistory(symbol: string) {
   }, [symbol]);
   const current = state?.symbol === symbol ? state : null;
   return { points: current?.points ?? NO_POINTS, error: current?.error ?? null, loading: !current };
+}
+
+const NO_INDEX: ReadonlyMap<string, IndexInfo> = new Map();
+
+/**
+ * What the index service says about every market, by symbol, refreshed every 30 s: the age of the
+ * issuer quotes, the confidence and what it measures, and why a market is not tradable. A failed
+ * read leaves every market unknown: an old answer may no longer describe the quotes.
+ */
+export function useIndexSummary(): ReadonlyMap<string, IndexInfo> {
+  const [bySymbol, setBySymbol] = useState(NO_INDEX);
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      try {
+        const response = await fetch(`${V2_CONFIG.indexUrl}/v1/index`);
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const body = await response.json() as { companies?: Record<string, unknown>[] };
+        if (alive) setBySymbol(new Map((body.companies ?? []).flatMap((row) => (typeof row.symbol === "string" ? [[row.symbol, indexInfo(row)] as const] : []))));
+      } catch {
+        if (alive) setBySymbol(NO_INDEX);
+      }
+    };
+    void load();
+    const timer = setInterval(() => void load(), 30_000);
+    return () => { alive = false; clearInterval(timer); };
+  }, []);
+  return bySymbol;
 }

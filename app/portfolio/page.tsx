@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { PortfolioView } from "@/features/portfolio/portfolio-view";
 
-export const metadata: Metadata = { title: "Portfolio · Equinox", description: "View your Equinox USDC balances, margin accounts, positions, and recent fills across every market." };
+export const metadata: Metadata = { title: "Portfolio (v1, retired) · Equinox", description: "Your Equinox v1 test balances, seats and positions. v1 is retired on devnet; your v2 account is on /v2." };
 
 export default function PortfolioPage() {
   return <PortfolioView />;

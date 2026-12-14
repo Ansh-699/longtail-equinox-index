@@ -4,8 +4,14 @@ import { AccountRole, address, getAddressEncoder, getBase58Encoder, getProgramDe
 import type { ConfirmationOutcome, SolanaL1Transport } from "./chain-transports";
 
 export const FAUCET_TOKENS = 1_000_000_000n; // 1,000 test tokens (6 decimals)
-export const FAUCET_LAMPORTS = 50_000_000n; // 0.05 SOL
-export const SOL_TOP_UP_BELOW = 20_000_000n; // only wallets under 0.02 SOL get SOL
+// A whole v2 journey (open an account, deposit, trade, one-click session, withdraw) spent about
+// 0.0094 SOL when measured on 14 Dec 2026, so 0.015 starts a wallet with room to spare.
+export const FAUCET_LAMPORTS = 15_000_000n; // 0.015 SOL
+export const SOL_TOP_UP_BELOW = 10_000_000n; // only wallets under 0.01 SOL get SOL
+// The retired v1 faucet, when V1_JOBS turns it back on, gives what it always did: a v1 launch
+// (features/launch) waits for 0.03 SOL of rent before it starts.
+export const V1_FAUCET_LAMPORTS = 50_000_000n; // 0.05 SOL
+export const V1_SOL_TOP_UP_BELOW = 20_000_000n; // only wallets under 0.02 SOL get SOL
 export const CLAIM_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const TOKEN_PROGRAM = "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA";
 const ATA_PROGRAM = "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL";
@@ -23,14 +29,14 @@ export async function associatedTokenAddress(owner: string, mint: string): Promi
 const u64 = (value: bigint) => { const bytes = new Uint8Array(8); new DataView(bytes.buffer).setBigUint64(0, value, true); return bytes; };
 const meta = (value: string, role: AccountRole) => ({ address: address(value), role });
 
-export async function faucetInstructions(keeper: string, wallet: string, mint: string, sendSol: boolean, tokens: bigint = FAUCET_TOKENS): Promise<Instruction[]> {
+export async function faucetInstructions(keeper: string, wallet: string, mint: string, sendSol: boolean, tokens: bigint = FAUCET_TOKENS, lamports: bigint = FAUCET_LAMPORTS): Promise<Instruction[]> {
   const ata = await associatedTokenAddress(wallet, mint);
   const instructions: Instruction[] = [
     // CreateIdempotent: a returning wallet keeps its existing account.
     { programAddress: address(ATA_PROGRAM), accounts: [meta(keeper, AccountRole.WRITABLE_SIGNER), meta(ata, AccountRole.WRITABLE), meta(wallet, AccountRole.READONLY), meta(mint, AccountRole.READONLY), meta(SYSTEM_PROGRAM, AccountRole.READONLY), meta(TOKEN_PROGRAM, AccountRole.READONLY)], data: Uint8Array.of(1) },
     { programAddress: address(TOKEN_PROGRAM), accounts: [meta(mint, AccountRole.WRITABLE), meta(ata, AccountRole.WRITABLE), meta(keeper, AccountRole.READONLY_SIGNER)], data: Uint8Array.of(7, ...u64(tokens)) },
   ];
-  if (sendSol) instructions.push({ programAddress: address(SYSTEM_PROGRAM), accounts: [meta(keeper, AccountRole.WRITABLE_SIGNER), meta(wallet, AccountRole.WRITABLE)], data: Uint8Array.of(2, 0, 0, 0, ...u64(FAUCET_LAMPORTS)) });
+  if (sendSol) instructions.push({ programAddress: address(SYSTEM_PROGRAM), accounts: [meta(keeper, AccountRole.WRITABLE_SIGNER), meta(wallet, AccountRole.WRITABLE)], data: Uint8Array.of(2, 0, 0, 0, ...u64(lamports)) });
   return instructions;
 }
 

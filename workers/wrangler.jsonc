@@ -7,7 +7,8 @@
   "observability": {
     "enabled": true
   },
-  // Every minute: refresh the TSLA Pyth snapshot (see scheduled() in src/index.ts).
+  // Every minute: D1 housekeeping, and v1's ingestion and keeper jobs only with
+  // V1_JOBS=on (see scheduled() in src/index.ts and src/v1-jobs.ts).
   // Run beside the backends each request round-trips to several times: the
   // MagicBlock rollup (devnet-as) and the market-maker VM are in Singapore.
   "placement": { "region": "azure:southeastasia" },
@@ -16,6 +17,9 @@
   },
   "vars": {
     "ENVIRONMENT": "development",
+    // v1 is retired on devnet: its cron jobs and its faucet are off. To bring them back without
+    // a code change, uncomment this line (or deploy with `--var V1_JOBS:on`).
+    // "V1_JOBS": "on",
     "PYTH_PRO_FEED_ID": "1435",
     "PYTH_PRO_MIN_CHANNEL": "fixed_rate@50ms",
     "MAGICBLOCK_RPC_URL": "https://devnet-as.magicblock.app",

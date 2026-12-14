@@ -9,6 +9,8 @@ import { NO_MARKET, type BookOrder, type BookPage, type PriceSlot, type Receipt,
 export const ATOMS_PER_USDC = 1_000_000;
 /** `risk::MAX_PRICE_AGE`: older index prices put a market into reduce-only. */
 export const MAX_PRICE_AGE_SECONDS = 10;
+/** `oracle::MAX_CONFIDENCE_DIVISOR`: the program refuses a price whose confidence is above 1% of it. */
+export const MAX_CONFIDENCE_PCT = 1;
 export const BID = 0;
 export const ASK = 1;
 
@@ -181,6 +183,11 @@ export function positionViews(user: UserAccount | null, slots: ReadonlyMap<numbe
     });
 }
 
+/** Markets whose stale price freezes the account: each holds a position (`risk::health`). */
+export function staleHoldings(positions: readonly PositionView[], slots: ReadonlyMap<number, PriceSlot>, now: number): number[] {
+  return positions.filter((p) => p.base !== 0n && isStale(slots.get(p.market), now)).map((p) => p.market);
+}
+
 export interface AccountSummary {
   /** Credited collateral, after realised PnL and fees. */
   collateral: bigint;
@@ -220,17 +227,101 @@ export function accountSummary(
 export interface MarketStatus {
   state: "open" | "reduce-only" | "locked" | "halted" | "no-price";
   label: string;
+  /** The market's own mode is reduce-only (`SetMarket`), whatever the age of its price. */
+  byMode: boolean;
+  /** Seconds since the keeper posted this market's price to the board; null without a price. */
+  ageS: number | null;
+  /** That post is older than the program accepts (`risk::MAX_PRICE_AGE`). */
+  stale: boolean;
 }
 
-/** `now` is in seconds. A locked market refuses orders during a checkpoint. */
+/** 45 s, 12 min, 3 h, 2 d: an age in the largest unit that still says how old. */
+export function formatAge(seconds: number): string {
+  if (seconds < 120) return `${Math.max(0, Math.round(seconds))} s`;
+  if (seconds < 7_200) return `${Math.floor(seconds / 60)} min`;
+  if (seconds < 172_800) return `${Math.floor(seconds / 3_600)} h`;
+  return `${Math.floor(seconds / 86_400)} d`;
+}
+
+/** `risk::health` counts a held position as stale on exactly this test. */
+export const isStale = (slot: PriceSlot | undefined, now: number): boolean => !!slot && now > Number(slot.publishTime) + MAX_PRICE_AGE_SECONDS;
+
+/**
+ * `mode` is the board's mode for the market (state.rs MODE_*: 0 active, 1 reduce-only, 2 halted,
+ * 3 closing). `now` is in seconds. A locked market refuses orders during a checkpoint.
+ */
 export function marketStatus(mode: number, checkpointLock: number, slot: PriceSlot | undefined, now: number): MarketStatus {
-  if (mode >= 2) return { state: "halted", label: "Halted" };
-  if (!slot || slot.price <= 0n) return { state: "no-price", label: "No index price yet" };
-  if (checkpointLock !== 0) return { state: "locked", label: "Checkpoint running" };
-  if (mode === 1 || now > Number(slot.publishTime) + MAX_PRICE_AGE_SECONDS) {
-    return { state: "reduce-only", label: mode === 1 ? "Reduce only" : "Index price stale: reduce only" };
-  }
-  return { state: "open", label: "Open" };
+  const priced = !!slot && slot.price > 0n;
+  const ageS = priced ? Math.max(0, now - Number(slot.publishTime)) : null;
+  const facts = { byMode: mode === 1, ageS, stale: priced && isStale(slot, now) };
+  if (mode >= 2) return { state: "halted", label: mode === 2 ? "Halted" : "Closed", ...facts };
+  if (!priced) return { state: "no-price", label: "No index price yet", ...facts };
+  if (checkpointLock !== 0) return { state: "locked", label: "Checkpoint running", ...facts };
+  if (mode === 1) return { state: "reduce-only", label: "Reduce only", ...facts };
+  if (facts.stale) return { state: "reduce-only", label: `Index price ${formatAge(ageS!)} old: reduce only`, ...facts };
+  return { state: "open", label: "Open", ...facts };
+}
+
+/** What the index service (services/index, `GET /v1/index`) says about a market. A field an older deployment lacks is null. */
+export interface IndexInfo {
+  /** When the oldest issuer quote behind the index was last updated, unix seconds. */
+  asOf: number | null;
+  /** The largest distance between the index and an issuer it used, as a percentage of the price. */
+  confidencePct: number | null;
+  /** "max deviation", or "single-source floor" when one issuer leaves nothing to measure. */
+  confidenceBasis: string | null;
+  sources: number | null;
+  /** Why the index is not tradable, in its own words. */
+  pauseReason: string | null;
+}
+
+const finite = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
+const text = (value: unknown) => (typeof value === "string" && value ? value : null);
+
+export function indexInfo(row: Record<string, unknown>): IndexInfo {
+  return { asOf: finite(row.asOf), confidencePct: finite(row.confidencePct), confidenceBasis: text(row.confidenceBasis), sources: finite(row.sources), pauseReason: text(row.pauseReason) };
+}
+
+/**
+ * Why a market whose mode is reduce-only takes no new positions. The issuers' disagreement is
+ * named only when the index measures it above the program's limit; otherwise the mode is all
+ * the chain says.
+ */
+export function reduceOnlyReason(index: IndexInfo | null): string {
+  const pct = index?.confidencePct;
+  return pct != null && pct > MAX_CONFIDENCE_PCT && index?.confidenceBasis !== "single-source floor"
+    ? `Closed to new positions: issuers disagree by ${pct.toFixed(pct < 2 ? 2 : 1)}%`
+    : "Closed to new positions by the operator";
+}
+
+/**
+ * What a stale board slot means. The program refuses a withdrawal (custody.rs), a new or larger
+ * position in any market (trade.rs) and a liquidation (liquidation.rs) for an account that holds
+ * a position priced by it.
+ */
+export function staleNotice(status: MarketStatus, index: IndexInfo | null): string | null {
+  if (!status.stale || status.ageS === null) return null;
+  const why = index?.pauseReason ? ` The index service reports: ${index.pauseReason}.` : "";
+  return `Stale index price: the keeper last posted it ${formatAge(status.ageS)} ago (limit ${MAX_PRICE_AGE_SECONDS} s), so this market takes no new positions.${why} Accounts holding a position in it cannot withdraw until a fresh price is posted, and cannot open positions or be liquidated either.`;
+}
+
+/** Every reason the market is not simply open, as sentences. */
+export function marketNotices(status: MarketStatus, index: IndexInfo | null): string[] {
+  const notices: string[] = [];
+  if (status.state === "halted") notices.push(status.label === "Closed" ? "This market is closed: its order books were removed." : "This market is halted: it takes no orders.");
+  else if (status.byMode) notices.push(`${reduceOnlyReason(index)}. An order that reduces a position you hold is still accepted.`);
+  const stale = staleNotice(status, index);
+  if (stale) notices.push(stale);
+  return notices;
+}
+
+/** The board's confidence as a percentage of its price, and what the figure is. */
+export function confidenceLabel(slot: PriceSlot, index: IndexInfo | null): string {
+  const pct = slot.price > 0n ? Number((slot.confidence * 1_000_000n) / slot.price) / 10_000 : 0;
+  const basis = index?.confidenceBasis === "single-source floor" ? "policy haircut, one issuer"
+    : index?.confidenceBasis === "max deviation" ? `largest issuer gap${index.sources ? `, ${index.sources} issuers` : ""}`
+    : "as posted by the keeper";
+  return `±${pct.toFixed(2)}% · ${basis}`;
 }
 
 export interface OrderInput {
@@ -262,6 +353,15 @@ export function orderMargin(o: OrderInput) {
   return extra > 0n ? extra : 0n;
 }
 
+/**
+ * `trade::place_order` in a reduce-only market: an order that does not reduce the account's
+ * position is refused (`ReduceOnly`). Null when the market is not reduce-only or the order reduces.
+ */
+export function reduceOnlyRefusal(status: MarketStatus["state"], side: number, position: bigint): string | null {
+  if (status !== "reduce-only") return null;
+  return (side === BID ? position < 0n : position > 0n) ? null : "Closed to new positions. Only an order that reduces a position you hold is accepted.";
+}
+
 /** A reason the order should not be sent, or null. The program has the final say. */
 export function orderProblem(o: OrderInput): string | null {
   if (o.status === "halted") return "This market is halted.";
@@ -271,9 +371,8 @@ export function orderProblem(o: OrderInput): string | null {
   if (o.quantity === null || !positiveI64(o.quantity)) return "Enter a size.";
   if (o.side !== BID && o.side !== ASK) return "Choose a direction.";
   if (o.quantity * o.price > MAX_I64) return "Order value exceeds the supported range.";
-  const delta = o.side === BID ? o.quantity : -o.quantity;
-  const reducing = (o.position > 0n && delta < 0n) || (o.position < 0n && delta > 0n);
-  if (o.status === "reduce-only" && !reducing) return "This market is reduce-only right now.";
+  const refusal = reduceOnlyRefusal(o.status, o.side, o.position);
+  if (refusal) return refusal;
   const held = o.position < 0n ? -o.position : o.position;
   // The program clips an oversized reduction. Ask for the exact size before signing.
   if (o.status === "reduce-only" && o.quantity > held) return "Reduce-only size exceeds your position.";

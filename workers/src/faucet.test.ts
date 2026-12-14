@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { associatedTokenAddress, confirmFaucetTransfer, FAUCET_LAMPORTS, FAUCET_TOKENS, faucetInstructions } from "./faucet";
+import { associatedTokenAddress, confirmFaucetTransfer, FAUCET_LAMPORTS, FAUCET_TOKENS, faucetInstructions, SOL_TOP_UP_BELOW, V1_FAUCET_LAMPORTS, V1_SOL_TOP_UP_BELOW } from "./faucet";
 import { SolanaL1Transport } from "./chain-transports";
 
 const keeper = "AmHAkHvKo8K7UFs9g7Vkk5ZZerA3K7qx5VMj8rG5ixm8";
@@ -18,6 +18,21 @@ test("creates the token account idempotently, mints collateral and tops up SOL o
   expect(new DataView(withSol[1].data!.buffer).getBigUint64(1, true)).toBe(FAUCET_TOKENS);
   expect(new DataView(withSol[2].data!.buffer).getBigUint64(4, true)).toBe(FAUCET_LAMPORTS);
   expect(await faucetInstructions(keeper, wallet, mint, false)).toHaveLength(2);
+});
+
+test("a new wallet is sent 0.015 SOL, and only a wallet under 0.01 SOL is topped up", async () => {
+  const transfer = (await faucetInstructions(keeper, wallet, mint, true))[2];
+  expect(new DataView(transfer.data!.buffer).getBigUint64(4, true)).toBe(15_000_000n);
+  expect(FAUCET_LAMPORTS).toBe(15_000_000n);
+  expect(SOL_TOP_UP_BELOW).toBe(10_000_000n);
+  // One gift lifts an empty wallet over the line, so it is not topped up again the next day.
+  expect(FAUCET_LAMPORTS).toBeGreaterThanOrEqual(SOL_TOP_UP_BELOW);
+});
+
+test("the retired v1 faucet keeps its own amounts for when V1_JOBS turns it back on", async () => {
+  const transfer = (await faucetInstructions(keeper, wallet, mint, true, FAUCET_TOKENS, V1_FAUCET_LAMPORTS))[2];
+  expect(new DataView(transfer.data!.buffer).getBigUint64(4, true)).toBe(50_000_000n);
+  expect(V1_SOL_TOP_UP_BELOW).toBe(20_000_000n);
 });
 
 test("wallet-signed faucet claims: accepts a fresh signature over the exact message and rejects tampering or staleness", async () => {

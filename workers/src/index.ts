@@ -1,7 +1,8 @@
 import { applyCors, preflight } from "./cors";
 import { fetchCandles, parseCandleQuery } from "./candles";
 import { signAndSerializeTransaction } from "./transactions";
-import { CLAIM_INTERVAL_MS, confirmFaucetTransfer, FAUCET_LAMPORTS, FAUCET_TOKENS, faucetInstructions, SOL_TOP_UP_BELOW, verifyFaucetSignature } from "./faucet";
+import { CLAIM_INTERVAL_MS, confirmFaucetTransfer, FAUCET_LAMPORTS, FAUCET_TOKENS, faucetInstructions, SOL_TOP_UP_BELOW, V1_FAUCET_LAMPORTS, V1_SOL_TOP_UP_BELOW, verifyFaucetSignature } from "./faucet";
+import { runScheduled, V1_FAUCET_OFF, v1JobsOn } from "./v1-jobs";
 import deployment from "../../config/equinox-deployment.json";
 import { MarketStream } from "./market-stream";
 import type { MarketDefinition, MarketEvent } from "./types";
@@ -260,25 +261,28 @@ async function operatorMint(request: Request, env: Env): Promise<Response> {
   return json({ signature, status: outcome.status }, outcome.status === "confirmed" || outcome.status === "finalized" ? 200 : 502);
 }
 
-/** The faucet's mint and signer: v1 test USDC from the keeper, or with `program: "v2"` the
- * equinox-v2 test USDC from its own mint authority (EQV2_FAUCET_KEYPAIR_JSON), claimed separately. */
-async function faucetSource(env: Env, program: unknown): Promise<{ mint: string; signer: KeeperSigningResolution["signer"]; claimKey: (wallet: string) => string; solFloor: bigint } | null> {
+/** The faucet's mint, signer and SOL gift: with `program: "v2"` the equinox-v2 test USDC from its own
+ * mint authority (EQV2_FAUCET_KEYPAIR_JSON); otherwise v1 test USDC from the v1 keeper, which
+ * `claimFaucet` reaches only while V1_JOBS is on. The two are claimed separately. */
+async function faucetSource(env: Env, program: unknown): Promise<{ mint: string; signer: KeeperSigningResolution["signer"]; claimKey: (wallet: string) => string; solFloor: bigint; lamports: bigint; topUpBelow: bigint } | null> {
   if (program === "v2") {
     if (!env.EQV2_COLLATERAL_MINT || !env.EQV2_FAUCET_KEYPAIR_JSON || !isDevnetOnlyEndpoint(env.SOLANA_RPC_URL)) return null;
     const signer = new LocalKeypairSigner("eqv2:faucet", env.EQV2_FAUCET_KEYPAIR_JSON);
     // The v2 faucet key pays only its own fees and token-account rent, so it can give SOL down to 0.02.
-    return { mint: env.EQV2_COLLATERAL_MINT, signer, claimKey: (wallet) => `v2:${wallet}`, solFloor: EQV2_FAUCET_SOL_FLOOR };
+    return { mint: env.EQV2_COLLATERAL_MINT, signer, claimKey: (wallet) => `v2:${wallet}`, solFloor: EQV2_FAUCET_SOL_FLOOR, lamports: FAUCET_LAMPORTS, topUpBelow: SOL_TOP_UP_BELOW };
   }
   if (!deployment.collateralMint) return null;
   const signing = await resolveKeeperSigning(env);
   if (signing.state !== "signer-ready" || !signing.signer) return null;
-  return { mint: deployment.collateralMint, signer: signing.signer, claimKey: (wallet) => wallet, solFloor: FAUCET_KEEPER_SOL_FLOOR };
+  return { mint: deployment.collateralMint, signer: signing.signer, claimKey: (wallet) => wallet, solFloor: FAUCET_KEEPER_SOL_FLOOR, lamports: V1_FAUCET_LAMPORTS, topUpBelow: V1_SOL_TOP_UP_BELOW };
 }
 
 /** POST /v1/faucet: Privy-authenticated, one claim per linked wallet per day. */
 async function claimFaucet(request: Request, env: Env): Promise<Response> {
   const token = request.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
   const body = await request.json().catch(() => null) as { wallet?: unknown; message?: unknown; signature?: unknown; program?: unknown } | null;
+  // Before anything is verified or signed: the v1 faucet signs with the v1 keeper key.
+  if (body?.program !== "v2" && !v1JobsOn(env)) return json({ error: V1_FAUCET_OFF }, 503);
   const wallet = typeof body?.wallet === "string" ? body.wallet : "";
   if (!wallet) return json({ error: "sign in first" }, 401);
   if (!env.SOLANA_RPC_URL || !env.DB) return json({ error: "faucet unavailable" }, 503);
@@ -307,9 +311,9 @@ async function claimFaucet(request: Request, env: Env): Promise<Response> {
     const [balance, keeperBalance] = await Promise.all([wallet, keeper].map((key) => l1.call<{ value: number }>("getBalance", [key, { commitment: "confirmed" }])));
     // A faucet short on SOL still sends the test USDC rather than failing the whole claim:
     // it gives SOL only while the gift leaves it above its floor.
-    sendSol = BigInt(balance.value) < SOL_TOP_UP_BELOW && BigInt(keeperBalance.value) - FAUCET_LAMPORTS > source.solFloor;
-    if (!sendSol && BigInt(balance.value) < SOL_TOP_UP_BELOW) console.warn("faucet keeper is low on SOL; sending USDC only", keeper);
-    const instructions = await faucetInstructions(keeper, wallet, source.mint, sendSol);
+    sendSol = BigInt(balance.value) < source.topUpBelow && BigInt(keeperBalance.value) - source.lamports > source.solFloor;
+    if (!sendSol && BigInt(balance.value) < source.topUpBelow) console.warn("faucet keeper is low on SOL; sending USDC only", keeper);
+    const instructions = await faucetInstructions(keeper, wallet, source.mint, sendSol, FAUCET_TOKENS, source.lamports);
     const { value } = await l1.latestBlockhash("confirmed");
     const transaction = await signAndSerializeTransaction({ instructions, signer: signing.signer, recentBlockhash: value.blockhash, lastValidBlockHeight: BigInt(value.lastValidBlockHeight) });
     signature = await l1.sendTransaction(transaction, { preflightCommitment: "confirmed" });
@@ -322,7 +326,7 @@ async function claimFaucet(request: Request, env: Env): Promise<Response> {
     return json({ error: "faucet rpc unavailable" }, 502);
   }
   await env.DB.prepare("INSERT INTO faucet_claims (wallet, claimed_at) VALUES (?, ?) ON CONFLICT(wallet) DO UPDATE SET claimed_at = excluded.claimed_at").bind(claimKey, Date.now()).run();
-  return json({ signature, tokens: FAUCET_TOKENS.toString(), sol: sendSol });
+  return json({ signature, tokens: FAUCET_TOKENS.toString(), sol: sendSol, lamports: (sendSol ? source.lamports : 0n).toString() });
 }
 
 /** The market maker runs as its own service (services/market-maker) on a VM
@@ -655,40 +659,34 @@ const worker = {
     // its own lease: a slow or failed ingestion tick must never block
     // cleanup (or vice versa), and an expired keeper of either kind can
     // never write after another instance has taken its lease over.
-    await runDurableKeeper(repository, {
-      leaseKey: keeperLeaseKey('cleanup'), holder: 'scheduled-worker',
-      idempotencyKey: `cleanup:${Math.floor(now / 60_000)}`,
-      requestHash: `cleanup:${Math.floor(now / 60_000)}`,
-      now, leaseTtlMs: 55_000, idempotencyTtlMs: 24 * 60 * 60 * 1000,
-      work: async () => {
-        await db.prepare("DELETE FROM indexed_events WHERE observed_at < ?").bind(now - 90 * 24 * 60 * 60 * 1000).run();
-        await repository.cleanup(now);
-        return { cleanedAt: now };
-      },
-    });
-    if (env.SOLANA_RPC_URL) {
-      // Opt-in: on the Workers Free plan a cron run gets 10 ms of CPU and ingestion
-      // never finished inside it (exceededCpu every minute; 4 of ~5,500 runs completed).
-      if (env.INGESTION === "on") await runDurableKeeper(repository, {
+    // Which of these run, and in what order, is `runScheduled` (v1-jobs.ts): the two v1 jobs
+    // need V1_JOBS=on.
+    await runScheduled(env, {
+      cleanup: () => runDurableKeeper(repository, {
+        leaseKey: keeperLeaseKey('cleanup'), holder: 'scheduled-worker',
+        idempotencyKey: `cleanup:${Math.floor(now / 60_000)}`,
+        requestHash: `cleanup:${Math.floor(now / 60_000)}`,
+        now, leaseTtlMs: 55_000, idempotencyTtlMs: 24 * 60 * 60 * 1000,
+        work: async () => {
+          await db.prepare("DELETE FROM indexed_events WHERE observed_at < ?").bind(now - 90 * 24 * 60 * 60 * 1000).run();
+          await repository.cleanup(now);
+          return { cleanedAt: now };
+        },
+      }),
+      ingestion: () => runDurableKeeper(repository, {
         leaseKey: keeperLeaseKey('ingestion'), holder: 'scheduled-worker',
         idempotencyKey: `ingest:${Math.floor(now / 15_000)}`,
         requestHash: `ingest:${Math.floor(now / 15_000)}`,
         now, leaseTtlMs: 55_000, idempotencyTtlMs: 5 * 60_000,
         work: () => runIngestionTick(env),
-      }).catch(() => {}); // a lease/idempotency conflict here just means another instance is already ticking; never let it fail the whole scheduled invocation.
-
+      }),
       // The six keeper jobs (Pyth, session, funding, liquidation, cleanup,
       // commit). ProtocolKeeperOrchestrator owns its own internal lease
       // ("scheduler:keepers") and per-market/per-job idempotency, so this
       // is a direct call, not another runDurableKeeper wrapper -- double
-      // -leasing the same tick would just contend with itself. A failure
-      // here (e.g. a transport error before any market-level try/catch
-      // applies) must never take down ingestion/cleanup, which already ran
-      // above.
-      // Opt-in: these jobs submit transactions, so they never start just
-      // because a cron trigger exists.
-      if (env.KEEPER_ORCHESTRATION === "on") await runKeeperOrchestrationTick(env).catch(() => {});
-    }
+      // -leasing the same tick would just contend with itself.
+      keepers: () => runKeeperOrchestrationTick(env),
+    });
   },
 } satisfies ExportedHandler<Env> & { handle(request: Request, env: Env): Promise<Response> };
 export default worker;

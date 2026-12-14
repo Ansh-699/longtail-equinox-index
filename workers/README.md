@@ -12,10 +12,12 @@ The Cloudflare Worker serves market reads and operational APIs for Equinox. D1 s
 | `GET /v1/markets/TSLA-PERP/candles` | Pyth history for the TSLA chart |
 | `GET /v1/pre-ipo`, `GET\|POST /v1/launches` | PreStocks view and verified Meteora launch registry |
 | `POST /v1/oracle/refresh` | Refresh the authenticated TSLA Pyth snapshot |
-| `POST /v1/faucet` | Privy-verified devnet claim, limited per wallet |
+| `POST /v1/faucet` | Devnet test funds, once a day per wallet. `"program": "v2"` sends 1,000 v2 test USDC and, to a wallet under 0.01 SOL, 0.015 SOL. Without it the claim is for v1, which answers 503 unless `V1_JOBS=on` |
 | `GET /v1/mm/status` | Proxy for the market-maker service's status |
 | `POST /v1/ingest/market`, `POST /v1/ingest/market-event` | Authenticated indexer input |
 | `POST /v1/relay/session` | Authenticated, validated session transaction relay |
+
+v1 is retired on devnet. The cron's v1 jobs (ingestion and the keeper jobs) and the v1 faucet run only while the variable `V1_JOBS` is `on`; it is unset in `wrangler.jsonc`, and `src/v1-jobs.ts` is the one place that reads it. D1 housekeeping and the v2 faucet do not depend on it.
 
 `src/index.ts` routes requests; `src/v3-routes.ts` reads and validates shard bundles. D1 schema changes live in `migrations/`. Keep authentication and input validation at the route boundary: a public browser request must not acquire an ingestion or relay credential.
 

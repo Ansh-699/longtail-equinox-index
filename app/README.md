@@ -6,14 +6,15 @@ The Equinox frontend is a Next.js App Router app deployed with vinext on Cloudfl
 
 | Route | Main implementation |
 | --- | --- |
-| `/` | Landing page in `features/landing/` |
-| `/trade` | Chart, order book, ticket, positions, and live rollup activity in `features/trading/` |
-| `/pre-ipo` | PreStocks-priced markets and baskets in `features/pre-ipo/` |
+| `/` | Landing page in `features/landing/`. It reads the v2 exchange and the Equinox Index, and links to `/v2` |
+| `/v2` | The v2 terminal in `features/v2/`: chart, order book, ticket, account and positions, read from the rollup |
 | `/launch` | Meteora launch and trading flows in `features/launch/` |
-| `/portfolio`, `/activity` | Wallet holdings, positions, and transaction history |
-| `/settings`, `/diagnostics` | Session controls and observable protocol state |
+| `/trade` | v1 terminal in `features/trading/`. v1 is retired on devnet: the page stays reachable and its top bar says so |
+| `/pre-ipo` | v1 PreStocks-priced markets and baskets in `features/pre-ipo/` (retired with v1) |
+| `/portfolio`, `/activity` | v1 wallet holdings, positions, and transaction history (retired with v1) |
+| `/settings`, `/diagnostics` | v1 session controls and observable protocol state (retired with v1) |
 
-The terminal's market picker reads the deployment manifest, with `?market=SYMBOL` selecting a market. Page files in `app/` are thin; most behavior belongs to a feature or a pure adapter in `lib/`.
+The navigation and the home page link to `/v2`, never to `/trade`. The v1 terminal's market picker reads the deployment manifest, with `?market=SYMBOL` selecting a market. Page files in `app/` are thin; most behavior belongs to a feature or a pure adapter in `lib/`.
 
 ## Data and order flow
 

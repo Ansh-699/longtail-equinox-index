@@ -22,8 +22,10 @@ export async function requestTestFunds(auth: Pick<AppAuth, "privyAuthenticated" 
   const response = await fetch(`${publicMarketApiUrl.replace(/\/$/, "")}/v1/faucet`, {
     method: "POST", headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), "content-type": "application/json" }, body: JSON.stringify(claim),
   }).catch(() => null);
-  const body = await response?.json().catch(() => null) as { error?: string; sol?: boolean; retryAfterSeconds?: number } | null;
-  if (response?.ok) return { ok: true, message: `Sent 1,000 test USDC${body?.sol ? " and 0.05 SOL" : ""} to your wallet.` };
+  const body = await response?.json().catch(() => null) as { error?: string; sol?: boolean; lamports?: string; retryAfterSeconds?: number } | null;
+  // The faucet says how much SOL it sent (0.015 for v2); an older one only says that it did.
+  const sol = body?.sol ? ` and ${/^\d+$/.test(body.lamports ?? "") ? `${Number(body.lamports) / 1e9} ` : ""}SOL` : "";
+  if (response?.ok) return { ok: true, message: `Sent 1,000 test USDC${sol} to your wallet.` };
   if (response?.status === 429 && body?.error === "already claimed today") {
     const hours = typeof body.retryAfterSeconds === "number" && body.retryAfterSeconds > 0 ? Math.ceil(body.retryAfterSeconds / 3600) : null;
     const retry = hours === null ? "Try again 24 hours after the last claim." : `Try again in about ${hours} ${hours === 1 ? "hour" : "hours"}.`;

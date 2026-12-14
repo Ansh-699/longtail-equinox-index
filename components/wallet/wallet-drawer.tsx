@@ -165,10 +165,12 @@ export function WalletDrawer({ auth, open, onClose, summary }: { auth: AppAuth; 
                 </>
               ) : (
                 <>
+                  {/* Everything below reads the v1 exchange: v1 test USDC, v1 seats and v1 fills. */}
+                  <p className="mb-3 text-[11.5px] leading-snug text-[var(--t-text-3)]">This panel shows your Equinox v1 account, which is retired on devnet. Your v2 account is on the Trade page.</p>
                   <BalanceHero summary={summary} />
                   <div className="mt-4 grid grid-cols-2 gap-2">
                     <button type="button" onClick={() => void claimFunds()} className={BUTTON_SECONDARY}><Droplets className="h-4 w-4" /> Get test USDC</button>
-                    <Link href="/trade" onClick={onClose} className={BUTTON_PRIMARY}>Trade</Link>
+                    <Link href="/v2" onClick={onClose} className={BUTTON_PRIMARY}>Trade</Link>
                   </div>
                   {notice ? <p role="status" className="mt-2 text-[12px] text-[var(--t-text-2)]">{notice}</p> : null}
 

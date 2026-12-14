@@ -31,12 +31,14 @@ function branchFor(auth: AppAuth): AuthDisplayBranch {
 }
 
 const NAV = [
-  { id: "trade", href: "/trade", label: "Trade" },
-  // The v2 exchange: one vault, cross margin, rollup-only book (features/v2).
-  { id: "v2", href: "/v2", label: "Trade v2" },
+  // The v2 exchange: one vault, cross margin, rollup-only book (features/v2). v1's terminal is
+  // retired on devnet: it stays at /trade for anyone who has the address, and nothing links to it.
+  { id: "v2", href: "/v2", label: "Trade" },
   { id: "launch", href: "/launch", label: "Launch" },
   { id: "pre-ipo", href: "/pre-ipo", label: "Pre-IPO" },
 ] as const satisfies readonly { id: ActiveSection; href: string; label: string }[];
+/** Pages of the v1 exchange and of its accounts. They stay reachable and say that v1 is retired. */
+const V1_SECTIONS: readonly ActiveSection[] = ["trade", "pre-ipo", "portfolio", "activity", "settings", "diagnostics"];
 
 /** Account pages live behind the wallet pill (drawer tabs) rather than the
  * main nav; the mobile menu lists them too. */
@@ -52,8 +54,9 @@ export const DOCS_URL = "https://equinox-docs.ansht.workers.dev";
 const ICON_LINK = "hidden h-8 w-8 items-center justify-center rounded text-[var(--t-text-2)] transition-colors hover:bg-[var(--t-surface-3)] hover:text-[var(--t-text)] sm:inline-flex";
 
 /** Terminal top bar (SlipStream TerminalNav): identity and sections on the
- * left; utilities, theme and wallet on the right. */
-export function TopBar({ active, auth, onTradeClick, network = "Devnet" }: { active: ActiveSection; auth: AppAuth; onTradeClick?: () => void; network?: "Devnet" | "Mainnet" }) {
+ * left; utilities, theme and wallet on the right. `onTradeClick` was for the nav's link to the
+ * v1 terminal, which is gone; v1 still passes it. */
+export function TopBar({ active, auth, network = "Devnet" }: { active: ActiveSection; auth: AppAuth; onTradeClick?: () => void; network?: "Devnet" | "Mainnet" }) {
   // Sign in / Choose wallet / address+Log out are mutually exclusive: activating
   // one unmounts it. Move focus to whichever replaces it so keyboard users are
   // never stranded on <body> (tests/browser/keyboard-only.spec.ts).
@@ -63,6 +66,9 @@ export function TopBar({ active, auth, onTradeClick, network = "Devnet" }: { act
   const [menu, setMenu] = useState(false);
   const summary = useAccountSummary(auth.walletAddress);
   const accountActive = ACCOUNT_SECTIONS.includes(active);
+  // The pill's dollar figure and the drawer are the v1 account (v1 test USDC and seats). On /v2 the
+  // terminal shows the v2 account itself, so the pill there carries only SOL and the address.
+  const v1Account = active !== "v2";
   const closeDrawer = useCallback(() => { setDrawer(false); primaryActionRef.current?.focus(); }, []);
   useEffect(() => {
     const open = () => setDrawer(true);
@@ -78,6 +84,7 @@ export function TopBar({ active, auth, onTradeClick, network = "Devnet" }: { act
   }, [branch]);
 
   return (
+    <>
     <header className="relative flex h-[56px] shrink-0 items-center border-b border-[var(--t-border)] bg-[var(--t-bg)] px-4 sm:px-5">
       <a href="#main-content" className="skip-link">Skip to main content</a>
       <Link href="/" className="flex shrink-0 items-center gap-2" aria-label="Equinox home">
@@ -91,7 +98,6 @@ export function TopBar({ active, auth, onTradeClick, network = "Devnet" }: { act
           <Link
             key={item.id}
             href={item.href}
-            onClick={item.id === "trade" ? onTradeClick : undefined}
             aria-current={active === item.id ? "page" : undefined}
             className={`relative flex items-center text-[14px] font-medium transition-colors ${
               active === item.id
@@ -124,14 +130,14 @@ export function TopBar({ active, auth, onTradeClick, network = "Devnet" }: { act
               ref={setPrimaryActionRef}
               className={`wallet-button wallet-chip topbar-wallet account-pill ${accountActive ? "account-pill-active" : ""}`}
               onClick={() => setDrawer(true)}
-              aria-label={`Account ${auth.walletAddress.slice(0, 4)}...${auth.walletAddress.slice(-4)}, balance ${summary.totalUsdc === null ? "loading" : formatUsdUnits(summary.totalUsdc)}`}
+              aria-label={`Account ${auth.walletAddress.slice(0, 4)}...${auth.walletAddress.slice(-4)}${v1Account ? `, balance ${summary.totalUsdc === null ? "loading" : formatUsdUnits(summary.totalUsdc)}` : ""}`}
             >
               {walletIcon ? <img src={walletIcon} alt="" className="h-[18px] w-[18px] rounded-[5px]" /> : <WalletCards size={15} />}
               <span className="tnum flex items-center gap-1.5 font-semibold">
-                {summary.totalUsdc === null ? <Skeleton className="h-[14px] w-14" /> : formatUsdUnits(summary.totalUsdc)}
+                {!v1Account ? null : summary.totalUsdc === null ? <Skeleton className="h-[14px] w-14" /> : formatUsdUnits(summary.totalUsdc)}
                 {summary.wallet?.sol !== null && summary.wallet?.sol !== undefined ? (
                   <span className="hidden items-center gap-1 text-[11.5px] font-normal text-[var(--t-text-2)] lg:inline-flex">
-                    · {(Number(summary.wallet.sol) / 1e9).toFixed(3)} SOL
+                    {v1Account ? "· " : ""}{(Number(summary.wallet.sol) / 1e9).toFixed(3)} SOL
                     {summary.wallet.sol < LOW_SOL_LAMPORTS ? <span className="h-1.5 w-1.5 rounded-full bg-[var(--t-warn)]" title="Low SOL for network fees" /> : null}
                   </span>
                 ) : null}
@@ -157,7 +163,7 @@ export function TopBar({ active, auth, onTradeClick, network = "Devnet" }: { act
           <ul className="grid grid-cols-2 gap-1">
             {[...NAV, ...ACCOUNT_NAV].map((item) => (
               <li key={item.id}>
-                <Link href={item.href} onClick={() => { setMenu(false); if (item.id === "trade") onTradeClick?.(); }} aria-current={active === item.id ? "page" : undefined}
+                <Link href={item.href} onClick={() => setMenu(false)} aria-current={active === item.id ? "page" : undefined}
                   className={`block rounded-[8px] px-3 py-2.5 text-[14px] font-medium ${active === item.id ? "bg-[var(--t-surface-3)] text-[var(--t-text)]" : "text-[var(--t-text-2)] hover:bg-[var(--t-surface-3)]"}`}>
                   {item.label}
                 </Link>
@@ -171,5 +177,12 @@ export function TopBar({ active, auth, onTradeClick, network = "Devnet" }: { act
       ) : null}
     <WalletDrawer auth={auth} open={drawer} onClose={closeDrawer} summary={summary} />
     </header>
+    {V1_SECTIONS.includes(active) ? (
+      <p data-testid="v1-retired" className="shrink-0 border-b border-[var(--t-warn)]/40 bg-[var(--t-warn)]/10 px-4 py-1.5 text-[12px] leading-snug text-[var(--t-warn)] sm:px-5">
+        Equinox v1 is retired on devnet. This page is kept for reference and may show no quotes, stale prices or an empty book.{" "}
+        <Link href="/v2" className="font-medium underline underline-offset-2">Trade on v2</Link>
+      </p>
+    ) : null}
+    </>
   );
 }

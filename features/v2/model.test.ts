@@ -3,6 +3,7 @@ import { NO_MARKET, type BookPage, type PriceSlot, type Receipt, type UserAccoun
 import {
   accountSummary, ASK, BID, bookSide, candlesFromPoints, windowStats, initialMarginBps, lotsFromShares, shortAddress, marketStatus, myOrders, orderProblem, positionViews, priceFromUsd, priceUsd, sharesOf, topOfBook,
   marketLimit, orderMargin, previewOrder, usdcAtoms,
+  confidenceLabel, formatAge, indexInfo, marketNotices, reduceOnlyReason, reduceOnlyRefusal, staleHoldings, staleNotice, type IndexInfo,
 } from "./model";
 
 const SCALE = 10_000; // one lot = 0.01 share; $76.84 per share = 768,400 atoms per lot
@@ -188,7 +189,7 @@ describe("order checks", () => {
   });
   it("lets a reducing order through without margin, including in reduce-only", () => {
     expect(orderProblem({ ...base, side: ASK, position: 100n, free: 0n, status: "reduce-only" })).toBeNull();
-    expect(orderProblem({ ...base, status: "reduce-only" })).toBe("This market is reduce-only right now.");
+    expect(orderProblem({ ...base, status: "reduce-only" })).toBe("Closed to new positions. Only an order that reduces a position you hold is accepted.");
   });
   it("checks oversize reductions, both ways, before any signed quantity is clipped", () => {
     for (const position of [-99n, 99n]) {
@@ -212,6 +213,101 @@ describe("order checks", () => {
     expect(orderProblem({ ...base, quantity: null })).toBe("Enter a size.");
     expect(orderProblem({ ...base, status: "locked" })).toMatch(/checkpoint/);
     expect(orderProblem({ ...base, status: "halted" })).toMatch(/halted/);
+  });
+});
+
+describe("a reduce-only market", () => {
+  const base = { side: BID, price: 768_400n, quantity: 100n, mark: 768_400n, imrBps: 1000n, free: 100_000_000n, position: 0n };
+  const fresh = slot(768_400n, { publishTime: 1_000n });
+  const refused = /^Closed to new positions/;
+  // The form takes its state from the chain: the board's mode, or the age of the board's price.
+  for (const [why, status] of [["the board's mode", marketStatus(1, 0, fresh, 1_005)], ["a stale price", marketStatus(0, 0, fresh, 1_011)]] as const) {
+    it(`refuses to open or increase a position under ${why}`, () => {
+      expect(status.state).toBe("reduce-only");
+      expect(orderProblem({ ...base, status: status.state })).toMatch(refused); // open a long
+      expect(orderProblem({ ...base, side: ASK, status: status.state })).toMatch(refused); // open a short
+      expect(orderProblem({ ...base, position: 100n, status: status.state })).toMatch(refused); // add to a long
+      expect(orderProblem({ ...base, side: ASK, position: -100n, status: status.state })).toMatch(refused); // add to a short
+    });
+    it(`still lets a position be reduced under ${why}, without margin`, () => {
+      expect(orderProblem({ ...base, side: ASK, position: 100n, free: 0n, status: status.state })).toBeNull(); // close a long
+      expect(orderProblem({ ...base, side: ASK, quantity: 40n, position: 100n, free: 0n, status: status.state })).toBeNull(); // part of it
+      expect(orderProblem({ ...base, position: -100n, free: 0n, status: status.state })).toBeNull(); // close a short
+      expect(orderProblem({ ...base, side: ASK, quantity: 101n, position: 100n, status: status.state })).toMatch(/exceeds your position/);
+    });
+  }
+  it("tells the form before the book is consulted, and says nothing in an open market", () => {
+    expect(reduceOnlyRefusal("reduce-only", BID, 0n)).toMatch(refused);
+    expect(reduceOnlyRefusal("reduce-only", BID, -1n)).toBeNull();
+    expect(reduceOnlyRefusal("reduce-only", ASK, 1n)).toBeNull();
+    expect(reduceOnlyRefusal("reduce-only", ASK, -1n)).toMatch(refused);
+    expect(reduceOnlyRefusal("open", BID, 0n)).toBeNull();
+    expect(orderProblem({ ...base, status: "open" })).toBeNull();
+  });
+});
+
+describe("what the terminal says about a market", () => {
+  const info = (extra: Partial<IndexInfo> = {}): IndexInfo => ({ asOf: null, confidencePct: null, confidenceBasis: null, sources: null, pauseReason: null, ...extra });
+  const posted = slot(1_000_000n, { publishTime: 1_000n });
+
+  it("reads the board's mode and the age of its price", () => {
+    expect(marketStatus(0, 0, posted, 1_004)).toEqual({ state: "open", label: "Open", byMode: false, ageS: 4, stale: false });
+    expect(marketStatus(1, 0, posted, 1_004)).toEqual({ state: "reduce-only", label: "Reduce only", byMode: true, ageS: 4, stale: false });
+    expect(marketStatus(0, 0, posted, 1_045)).toEqual({ state: "reduce-only", label: "Index price 45 s old: reduce only", byMode: false, ageS: 45, stale: true });
+    expect(marketStatus(3, 0, posted, 1_004)).toMatchObject({ state: "halted", label: "Closed" });
+    expect(marketStatus(0, 0, undefined, 1_004)).toMatchObject({ ageS: null, stale: false });
+  });
+
+  it("names the issuers' disagreement only when the index measures it above the program's 1% limit", () => {
+    expect(reduceOnlyReason(info({ confidencePct: 12.44, confidenceBasis: "max deviation" }))).toBe("Closed to new positions: issuers disagree by 12.4%");
+    expect(reduceOnlyReason(info({ confidencePct: 1.044, confidenceBasis: "max deviation" }))).toBe("Closed to new positions: issuers disagree by 1.04%");
+    expect(reduceOnlyReason(info({ confidencePct: 0.6, confidenceBasis: "max deviation" }))).toBe("Closed to new positions by the operator");
+    expect(reduceOnlyReason(info({ confidencePct: 5, confidenceBasis: "single-source floor" }))).toBe("Closed to new positions by the operator"); // a haircut is not a disagreement
+    expect(reduceOnlyReason(null)).toBe("Closed to new positions by the operator"); // the index service did not answer
+  });
+
+  it("says a stale board slot is stale, how old it is, and that its holders cannot withdraw until it is fresh", () => {
+    const stale = marketStatus(0, 0, posted, 1_045);
+    expect(staleNotice(stale, null)).toBe("Stale index price: the keeper last posted it 45 s ago (limit 10 s), so this market takes no new positions. Accounts holding a position in it cannot withdraw until a fresh price is posted, and cannot open positions or be liquidated either.");
+    expect(staleNotice(marketStatus(0, 0, posted, 1_000 + 3 * 3_600), info({ pauseReason: "Issuers disagree by 12.4% (limit 1.0%)" })))
+      .toContain("posted it 3 h ago (limit 10 s), so this market takes no new positions. The index service reports: Issuers disagree by 12.4% (limit 1.0%). Accounts holding");
+    expect(staleNotice(marketStatus(0, 0, posted, 1_010), null)).toBeNull(); // exactly at the limit is fresh
+    expect(staleNotice(marketStatus(0, 0, undefined, 9_999), null)).toBeNull(); // nothing posted yet is not stale
+  });
+
+  it("lists a reduce-only mode and a stale price as separate notices", () => {
+    const disagree = info({ confidencePct: 12.4, confidenceBasis: "max deviation" });
+    expect(marketNotices(marketStatus(0, 0, posted, 1_004), disagree)).toEqual([]);
+    expect(marketNotices(marketStatus(1, 0, posted, 1_004), disagree)).toEqual(["Closed to new positions: issuers disagree by 12.4%. An order that reduces a position you hold is still accepted."]);
+    const both = marketNotices(marketStatus(1, 0, posted, 1_045), disagree);
+    expect(both).toHaveLength(2);
+    expect(both[1]).toMatch(/^Stale index price/);
+    expect(marketNotices(marketStatus(2, 0, posted, 1_004), null)).toEqual(["This market is halted: it takes no orders."]);
+    expect(marketNotices(marketStatus(3, 0, posted, 1_004), null)).toEqual(["This market is closed: its order books were removed."]);
+  });
+
+  it("finds the stale markets that freeze an account: only those it holds a position in", () => {
+    const slots = new Map([[1, slot(1n, { publishTime: 1_000n })], [2, slot(1n, { publishTime: 900n })], [3, slot(1n, { publishTime: 900n })]]);
+    const views = positionViews(userWith(0n, [position({ market: 1, base: 5n }), position({ market: 2, base: -5n }), position({ market: 3, base: 0n, openOrders: 1 })]), slots);
+    expect(staleHoldings(views, slots, 1_005)).toEqual([2]);
+    expect(staleHoldings(views, slots, 1_011)).toEqual([1, 2]);
+  });
+
+  it("labels the board's confidence with what it measures, and one issuer's 0.5% as a policy haircut", () => {
+    const half = slot(1_000_000n, { confidence: 5_000n });
+    expect(confidenceLabel(half, info({ confidenceBasis: "single-source floor", sources: 1 }))).toBe("±0.50% · policy haircut, one issuer");
+    expect(confidenceLabel(slot(1_000_000n, { confidence: 1_300n }), info({ confidenceBasis: "max deviation", sources: 5 }))).toBe("±0.13% · largest issuer gap, 5 issuers");
+    expect(confidenceLabel(half, null)).toBe("±0.50% · as posted by the keeper");
+  });
+
+  it("reads the index service's row, leaving what an older deployment lacks as unknown", () => {
+    expect(indexInfo({ asOf: 1_797_244_182, confidencePct: 12.4, confidenceBasis: "max deviation", sources: 5, pauseReason: "Issuers disagree by 12.4% (limit 1.0%)" }))
+      .toEqual({ asOf: 1_797_244_182, confidencePct: 12.4, confidenceBasis: "max deviation", sources: 5, pauseReason: "Issuers disagree by 12.4% (limit 1.0%)" });
+    expect(indexInfo({ asOf: 1_797_244_182, confidence: 7.2, pauseReason: null })).toEqual({ asOf: 1_797_244_182, confidencePct: null, confidenceBasis: null, sources: null, pauseReason: null });
+  });
+
+  it("writes ages in the largest unit that still says how old", () => {
+    expect([0, 45, 119, 120, 7_199, 7_200, 172_799, 172_800].map(formatAge)).toEqual(["0 s", "45 s", "119 s", "2 min", "119 min", "2 h", "47 h", "2 d"]);
   });
 });
 
