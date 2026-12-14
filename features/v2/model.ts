@@ -277,6 +277,8 @@ export interface IndexInfo {
 
 const finite = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
 const text = (value: unknown) => (typeof value === "string" && value ? value : null);
+/** An index service percentage, written the same way wherever it is shown: 1.04, then 12.4. */
+const pctText = (pct: number) => pct.toFixed(pct < 2 ? 2 : 1);
 
 export function indexInfo(row: Record<string, unknown>): IndexInfo {
   return { asOf: finite(row.asOf), confidencePct: finite(row.confidencePct), confidenceBasis: text(row.confidenceBasis), sources: finite(row.sources), pauseReason: text(row.pauseReason) };
@@ -290,7 +292,7 @@ export function indexInfo(row: Record<string, unknown>): IndexInfo {
 export function reduceOnlyReason(index: IndexInfo | null): string {
   const pct = index?.confidencePct;
   return pct != null && pct > MAX_CONFIDENCE_PCT && index?.confidenceBasis !== "single-source floor"
-    ? `Closed to new positions: issuers disagree by ${pct.toFixed(pct < 2 ? 2 : 1)}%`
+    ? `Closed to new positions: issuers disagree by ${pctText(pct)}%`
     : "Closed to new positions by the operator";
 }
 
@@ -315,13 +317,26 @@ export function marketNotices(status: MarketStatus, index: IndexInfo | null): st
   return notices;
 }
 
-/** The board's confidence as a percentage of its price, and what the figure is. */
-export function confidenceLabel(slot: PriceSlot, index: IndexInfo | null): string {
+/**
+ * The board keeps the last confidence the keeper posted. Once the slot is stale, or the index
+ * service calls the market not tradable (the keeper then posts nothing), that figure is history:
+ * it no longer describes the issuers' quotes.
+ */
+export const boardConfidenceLags = (status: MarketStatus, index: IndexInfo | null): boolean => status.stale || !!index?.pauseReason;
+
+/**
+ * The confidence as a percentage of the price, and what the figure is. Normally it is the
+ * board's own. When that lags (above), the index service's figure comes first, as the current
+ * one, and the board's is labelled as its last post with its age.
+ */
+export function confidenceLabel(slot: PriceSlot, index: IndexInfo | null, status: MarketStatus): string {
   const pct = slot.price > 0n ? Number((slot.confidence * 1_000_000n) / slot.price) / 10_000 : 0;
-  const basis = index?.confidenceBasis === "single-source floor" ? "policy haircut, one issuer"
+  const measures = index?.confidenceBasis === "single-source floor" ? "policy haircut, one issuer"
     : index?.confidenceBasis === "max deviation" ? `largest issuer gap${index.sources ? `, ${index.sources} issuers` : ""}`
-    : "as posted by the keeper";
-  return `±${pct.toFixed(2)}% · ${basis}`;
+    : null;
+  if (!boardConfidenceLags(status, index)) return `±${pct.toFixed(2)}% · ${measures ?? "as posted by the keeper"}`;
+  const posted = `board last posted ±${pct.toFixed(2)}%${status.ageS === null ? "" : `, ${formatAge(status.ageS)} ago`}`;
+  return index?.confidencePct == null ? posted : `±${pctText(index.confidencePct)}% at the index service${measures ? ` (${measures})` : ""} · ${posted}`;
 }
 
 export interface OrderInput {

@@ -7,38 +7,80 @@ output, then repeat it with `--send`. Common options: `--l1 devnet|localnet|<url
 `~/.config/solana/id.json`), `--validator <rollup identity>` (rollup mode;
 without it everything runs in local mode).
 
-## Deployed state (14 Dec 2026, 11:35 UTC)
+## Deployed state (14 Dec 2026, 14:30 UTC)
 
 This block is the only place in this file that says what is running. Replace
 it whole when that changes.
 
-- **Not deployed:** commits `0e1630e` (keeper), `799b9f2` (index service and
-  dashboard) and `22583c5` (site, market API Worker). No step of "Roll out
-  the 14 Dec changes" below has been run.
-- **VM `138.91.41.33`** (from the operator's deploy notes of 14 Dec; the
-  host was not read for this block): `equinox-keeper-v2` runs commit
-  `bd4ebd1` with `CHECKPOINT_CADENCE_SECONDS=43200`. The index service is
-  the older build, which caps confidence at 0.9% of the price.
-- **Read from public endpoints at 11:30 to 11:50 UTC:**
-  - `https://api.ansht.in/v1/index/OPENAI`: the index stood at 809.31 and
-    the farthest issuer at 1013.35, 25.2% away, yet the confidence is
-    reported as 7.28, which is 0.9% of the price. The response has no
-    `board`, `confidenceBasis` or `tradable` field.
-  - `https://api.ansht.in/v1/mm/status`: the v1 market maker is running.
-  - `https://api.ansht.in/v2/status`: 404. No route serves the keeper's
-    public status.
-  - `https://equinox.ansht.workers.dev`: an earlier build. Its navigation
-    links to `/trade` and labels v2 "Trade v2".
-- **Read from the rollup at 11:35 UTC:** all four markets are in mode
-  active, and OpenAI's slot carries a confidence of 0.900%. The fee payer
-  holds 493,265,600 lamports. The last checkpoint finished at 08:03:52 UTC.
-  Eight accounts hold positions, all in Anthropic (480 lots long, 480
-  short). Open interest in OpenAI, SpaceX and Tesla is 0. The quote bot's
-  wallet rests one bid and one ask in each of the four markets. The
-  keeper's wallet `CT7Kew8ve8cD5mHWtfvVmxf32UCyRCMHMLZwBCSKPoY4` has an
+"Roll out the 14 Dec changes" below was run on 14 Dec 2026 between 14:02
+and 14:25 UTC, except its steps 6 and 10. No rollback has been run.
+
+| Piece | Live | Rollback |
+| --- | --- | --- |
+| OpenAI's mode | reduce-only since 14:02:05 UTC: rollup transaction `52MWsbGoAfUrHix1cE1HZYmuDsvpiwEEEmHdnUMq9zbsGht9Pqjtb4VxhCDipx8X3jUjC5M7A5ksqSgQwXLAxj7y`, fee 0 | `node scripts/v2/close.mjs mode 0 0 --markets scripts/v2/markets.devnet.json --send` with the admin key |
+| Quote bot, `equinox-quote-bot-v2` | `--markets deploy/vm/quote-bot-markets.json`: Anthropic, SpaceX and Tesla | on the VM: copy `/etc/systemd/system/equinox-quote-bot-v2.service.bak-20261214` over the unit, `systemctl daemon-reload`, restart the unit |
+| Keeper, `equinox-keeper-v2` | commit `0e1630e`: its `decide.ts` and `keeper.ts` in `/opt/equinox-v2/services/keeper-v2/src`, `CHECKPOINT_CADENCE_SECONDS=43200` | on the VM: copy the two `*.bak-bd4ebd1` files in that directory back, restart the unit |
+| Index service, `equinox-index` | commit `799b9f2` on Node 22.23.5: its `src/board.ts`, `src/conversion.ts`, `src/index.ts`, `src/server.ts` and `v2.json` in `/opt/equinox/services/index` | on the VM: copy the three `src/*.before-799b9f2` files back, restart the unit |
+| Index dashboard, Worker `longtail-equinox` | version `5eb05465-540f-47e6-b639-044694487e46` | in `services/index/`: `../../node_modules/.bin/wrangler rollback 4d218ebe-4daf-449f-97f3-6a8597488272 --name longtail-equinox` |
+| Site, Worker `equinox` | version `45f9e1bc-6827-490c-be4f-3cf2add4b530`, built from `2c41e76` | `npx wrangler rollback b9a8afde-66fe-42c8-90c2-98112c95adfb --name equinox` |
+| Market API, Worker `stockstream-market-api` | version `d216a102-df6a-4a18-abd8-6b05585a9460`, deployed with `--var V1_JOBS:on` | in `workers/`: `npx wrangler rollback f8350e06-e921-4671-b84d-8132a2604b56 -c wrangler.jsonc --env ""` |
+
+The Worker versions and the VM rows are the operator's record of the
+rollout. The host was not read again for this block.
+
+- **Before rolling back.** Restoring the index service empties the chart
+  history again. The older index reports OpenAI at 0.9%, and the keeper at
+  `0e1630e` resumes a stale slot only at or under 0.8%, so OpenAI stays
+  unposted until the keeper is restored as well.
+- **`V1_JOBS` is on by a deploy flag, not in `wrangler.jsonc`.** The v1
+  faucet works because the devnet Launch page depends on it. A deploy of
+  the market API without `--var V1_JOBS:on` switches it off.
+- **Not done:**
+  - Step 6. The VM still runs the older v1-only `scripts/health-check.mjs`
+    (read on the VM on 14 Dec, before the rollout). It fails every minute
+    on v1's stale TSLA oracle and alerts nobody. `V1_CHECKS=0` alone
+    changes nothing there: that script does not read it, so the script at
+    this commit goes in with it.
+  - Step 10. `stockstream-mm` runs and `/pre-ipo` still reads it. Stopping
+    it and sweeping the v1 wallets waits until after the hackathon
+    deadline.
+  - The keeper's `/status/public` is not published through Caddy.
+  - The VM's `services/index/public/` was not replaced, because the newer
+    page needs files that Caddy does not route. `https://api.ansht.in/index`,
+    which the terminal's "Equinox Index" links open, is the older page. Its
+    footer still reads "On-chain: Equinox oracle snapshots on Solana devnet".
+  - The change this commit makes to the terminal's confidence line is not
+    deployed. The site is built from `2c41e76`.
+- **Step 9, the live journey,** was started against the new site after the
+  rollout. Its result is recorded in
+  [`docs/status/current.md`](../status/current.md) when it has run.
+- **Read from public endpoints at 14:32 UTC:**
+  - `https://api.ansht.in/v1/index` and `https://equinox.ansht.in/v1/index`:
+    every row has `board`, `confidenceBasis` and `tradable`, and none has
+    `onchain`. OpenAI: index 804.06, `tradable: false`, "Issuers disagree by
+    26.3% (limit 1.0%)", board slot posted at 14:08:28 UTC with a confidence
+    of 0.900%, `stale: true`, mode `reduce-only`. Anthropic: `confidencePct`
+    0.5, `confidenceBasis` "single-source floor". SpaceX 0.21% and Tesla
+    0.40%, both tradable.
+  - `https://equinox.ansht.workers.dev/v2`: loads the chunk
+    `v2-terminal-DQYJDIFg.js`. The home page links to `/v2` and not to
+    `/trade`.
+  - `https://api.ansht.in/v1/mm/status`: `running: true`.
+  - `https://api.ansht.in/v2/status`: 404.
+- **Read from the rollup at 14:32 UTC:** OpenAI is in mode 1 (reduce-only)
+  with open interest 0 and no holder. The other three are in mode 0 with
+  slots 0 to 2 s old. Anthropic's slot carries a confidence of 0.50%, and
+  eight accounts hold it (480 lots long, 480 short), each with positive
+  free collateral. Open interest in SpaceX and Tesla is 0. The quote bot's
+  wallet rests one bid and one ask in each of the four markets. Its OpenAI
+  pair is from before the rollout and nothing can fill it. The fee payer
+  holds 493,253,600 lamports. The last checkpoint finished at 08:03:52 UTC.
+  The keeper's wallet `CT7Kew8ve8cD5mHWtfvVmxf32UCyRCMHMLZwBCSKPoY4` has an
   exchange account and holds 0.0906 SOL on Solana. The insurance fund and
   the LP vault hold no collateral, and `LpConfig` does not exist.
-- **The unit files in `deploy/vm/` have not been compared with the VM.**
+- **Unit files in `deploy/vm/`.** The quote bot unit and the Node version
+  were compared with the VM on 14 Dec 2026 and corrected. Nothing else in
+  them has been compared.
 
 The devnet rollup used below is `https://devnet-as.magicblock.app`; its
 identity is whatever `getIdentity` returns there
@@ -367,7 +409,10 @@ uses. Endpoints and markets are in `features/v2/config.ts`.
   without `"program": "v2"` is a v1 claim and answers 503 unless `V1_JOBS=on`.
   Checked locally Dec 8 2026 against devnet with the earlier amounts: 1,000
   USDC landed, the second claim got 429. The 0.015 SOL amount is covered by
-  `workers/src/faucet.test.ts` and has not been claimed on devnet.
+  `workers/src/faucet.test.ts`. On 14 Dec 2026 at 14:21:20 UTC the faucet
+  key sent 0.015 SOL and 1,000 test USDC to a new wallet in one devnet
+  transaction with this file's instructions
+  (`2mKh1GcCN4yJhdF3FAHcenZemrn35Hs5qDL5CbzoPjkiUATrSczb1p7BRg6AYUcEkNwj1oyVjopvGk9MrV8niA3`).
 - Test funds from operator keys:
   `node scripts/v2/fund-wallet.mjs --to <address> --sol 0.015 --usdc 1000 --send`
   (the script's own default is still `--sol 0.05`).
@@ -401,7 +446,12 @@ Read from `features/v2/v2-terminal.tsx` and `features/v2/model.ts`:
   issuer quotes up to 900 s old, or 3,600 s for locked baskets.
 - **Confidence.** The board's confidence as a percentage of the price, with
   what it measures: "largest issuer gap, N issuers" or "policy haircut, one
-  issuer".
+  issuer". When the board's price is stale, or the index service reports
+  the market not tradable, the board's figure is only the keeper's last
+  post. The line then leads with the index service's figure and labels the
+  board's with its age: "±26.3% at the index service (largest issuer gap, 5
+  issuers) · board last posted ±0.90%, 8 min ago". Without an answer from
+  the index service it shows only "board last posted ±0.90%, 8 min ago".
 - **A market in reduce-only mode.** "Closed to new positions: issuers
   disagree by N%" when the index measures more than 1%. Otherwise "Closed
   to new positions by the operator". An order that reduces a held position
@@ -440,9 +490,14 @@ account of every trader who holds a position in it: no withdrawal
 liquidation (`liquidation.rs`). So a market must be empty and closed to new
 positions before its price is allowed to go stale.
 
+Each step ends with what happened to it. The steps marked done were run on
+14 Dec 2026 between 14:02 and 14:25 UTC, in the order 1, 2, 3, 8, 7, 4, 5.
+Steps 6 and 10 are open.
+
 1. **Check that OpenAI is empty.** Its open interest must be 0 (the
    terminal's "Open interest", or `openInterestLong` on the market). If it
    is not, flatten each holder first with `scripts/v2/flatten.mjs`.
+   **Done, 14:02 UTC:** open interest 0, no holder.
 2. **Close OpenAI to new positions** with the admin key. `SetMarket`
    rewrites the market's other parameters from the file, so use the file
    the market was listed from:
@@ -452,21 +507,31 @@ positions before its price is allowed to go stale.
    ```
    In reduce-only mode an order must reduce a position its sender holds
    (`trade.rs`, `ReduceOnly`). With no open interest no order is accepted.
+   **Done, 14:02:05 UTC:** the transaction is in "Deployed state".
 3. **Stop the quote bot quoting OpenAI.** Restart `equinox-quote-bot-v2`
    with `--markets deploy/vm/quote-bot-markets.json`. Its two resting OpenAI
    orders stay in the book. Nothing can fill them.
+   **Done, between 14:02 and 14:25 UTC.**
 4. **Deploy the site** ("Deploying the site"). The home page and the
    navigation then point to `/v2`, and the terminal explains a reduce-only
    or stale market. It reads `confidencePct`, `confidenceBasis`, `asOf` and
    `pauseReason` from the index service and treats a missing field as
    unknown, so it works against the older index service too.
+   **Done, between 14:02 and 14:25 UTC,** from `2c41e76`.
 5. **Deploy the market API** ("Deploying the market API") with `V1_JOBS`
    unset. The cron's v1 jobs and the v1 faucet stop, and the v2 faucet sends
    0.015 SOL. One public route still signs with the v1 keeper key:
    `POST /v1/oracle/refresh`, the v1 terminal's TSLA price refresh, is not
    behind the switch (`workers/src/index.ts`, `workers/src/oracle-runner.ts`).
    It fails once that wallet is empty (step 10).
+   **Done before 14:21 UTC, with one change:** it was deployed with
+   `--var V1_JOBS:on`, because the devnet Launch page depends on the v1
+   faucet. The v1 faucet therefore still works. The v2 faucet sent 0.015
+   SOL at 14:21:20 UTC.
 6. **Set `V1_CHECKS=0`** in `/etc/stockstream/health.env`.
+   **Open.** The VM's health check is an older script that does not read
+   the variable, so this step also installs `scripts/health-check.mjs` from
+   this commit.
 7. **Deploy the index service and the dashboard Worker**
    (`services/index/README.md`). Check that
    `curl -s https://api.ansht.in/v1/index/OPENAI` carries `confidenceBasis`
@@ -474,22 +539,34 @@ positions before its price is allowed to go stale.
    disagreement, the keeper refuses to post it, and OpenAI's slot goes
    stale. Anthropic's confidence becomes 0.5% of its price (one issuer), so
    its initial margin rises from 10% to 20%.
+   **Done, about 14:08 UTC,** after step 8. The restart emptied the chart
+   history. OpenAI's slot was last posted at 14:08:28 UTC. The VM's
+   `public/` page was left as it was.
 8. **Deploy the keeper**: a `git archive` of the commit into
    `/opt/equinox-v2`, then restart `equinox-keeper-v2`. `/status` shows
    `markets.OPENAI-PERP.posting: false` with a reason such as
    `confidence 12.40% above the 1.00% limit`, and `frozenAccounts.count: 0`.
    Steps 7 and 8 can run in either order: the keeper at `bd4ebd1` also
    refuses a confidence above 1%.
+   **Done, between 14:02 and 14:25 UTC,** before step 7, by copying
+   `decide.ts` and `keeper.ts` of `0e1630e` over the tree already there,
+   not by a new archive.
 9. **Run the live journey**:
    `SITE=https://equinox.ansht.workers.dev/v2 node scripts/e2e/v2.mts`.
+   **Started after step 5.** Its result is recorded in
+   [`docs/status/current.md`](../status/current.md) when it has run.
 10. **Only then stop v1.** `sudo systemctl disable --now stockstream-mm`,
     then sweep the v1 keeper, maker and taker wallets to the admin. `/trade`
     then shows no quotes, and `/v1/mm/*` and the v1 candle routes answer
     502. The home page ran on `/v1/mm/status` before step 4 and the Worker's
     cron and faucet signed with the v1 key before step 5, which is why this
     step is last.
+    **Open.** `/pre-ipo` still reads v1's prices, so this waits until after
+    the hackathon deadline. While the market API runs with `V1_JOBS` on,
+    the v1 faucet still signs with the v1 key.
 11. **Replace the "Deployed state" block** in this file, in the root
     `README.md` and in `docs/status/current.md`.
+    **Done, 14:30 UTC.** Replace the three again after steps 6, 9 and 10.
 
 OpenAI opens again when its issuers agree to within 0.8% of the index (the
 keeper posts a stale slot only at or under 0.8%, so a market at the limit
@@ -510,7 +587,9 @@ the top.
 | v1 market maker | the same VM: `stockstream-mm` | stopped last when v1 is retired |
 
 The unit files are tracked in [`deploy/vm/`](../../deploy/vm/README.md).
-They were written from the repository and must be compared with the VM.
+They were written from the repository. On 14 Dec 2026 the quote bot unit
+and the Node version were compared with the VM and corrected. The rest must
+still be compared.
 
 GitHub's `Deploy` workflow skips itself until the repository has the three
 Cloudflare secrets it names, so a push to `main` deploys nothing.
@@ -561,6 +640,9 @@ v1 work is behind one variable, `V1_JOBS`, read only in
 The v2 faucet and D1 housekeeping do not depend on it. Neither does
 `POST /v1/oracle/refresh`: that public route signs a TSLA price refresh with
 the v1 keeper key whatever `V1_JOBS` says.
+
+Which of the two the live Worker runs is in "Deployed state". If it runs
+with the flag, a deploy without the flag switches the v1 faucet off.
 
 Roll back with `npx wrangler rollback <version-id> --name equinox` (the
 last v1-only version is `52dfdee0-5ac4-44ee-b5c0-479364b96bec`) or, for the
@@ -613,8 +695,9 @@ in `workers/` (before the v2 faucet: `28afc763-cb5c-4c84-90d4-a803ba52d054`).
   account whose key exists.
 - **v2 faucet key** `EEDijs5mSdfjwwtgpL3352V784SWv95JUNpwcevKo5h7`: each new
   wallet costs it about 0.0158 SOL (0.015 SOL sent, 754,475 lamports of
-  token-account rent, a 5,000-lamport fee; computed, not measured). At
-  0.035 SOL or less it sends USDC only.
+  token-account rent, a 5,000-lamport fee). The claim of 14 Dec 2026,
+  14:21:20 UTC cost it exactly that, 15,759,475 lamports. At 0.035 SOL or
+  less it sends USDC only.
 - **RPC.** The market API's `SOLANA_RPC_URL` is
   `https://rpc.magicblock.app/devnet`. `GET /v1/v3/markets/<core>?domain=l1`
   uses only that RPC and `?domain=er` only the rollup, which tells a

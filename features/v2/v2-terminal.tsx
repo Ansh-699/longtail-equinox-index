@@ -28,7 +28,7 @@ import { rollup } from "./chain";
 import {
   accountSummary, ASK, BID, bookSide, candlesFromPoints, initialMarginBps, formatShares, formatUsd, lotsFromShares, marketStatus, myOrders, orderProblem, positionViews, priceFromUsd, priceUsd,
   marketLimit, MAX_PRICE_AGE_SECONDS, orderMargin, previewOrder, shortAddress, sharesOf, usd, usdcAtoms, windowStats, type Level,
-  confidenceLabel, formatAge, marketNotices, reduceOnlyRefusal, staleHoldings, type IndexInfo,
+  boardConfidenceLags, confidenceLabel, formatAge, marketNotices, reduceOnlyRefusal, staleHoldings, type IndexInfo,
 } from "./model";
 import { useActions, useBase, useIndexHistory, useIndexSummary, useRollup, type LogEntry } from "./use-v2";
 import { useSession } from "./session";
@@ -216,7 +216,9 @@ function PriceFacts({ status, slot, info, now }: { status: Status; slot: PriceSl
       {" · issuer quotes "}
       <span data-testid="issuer-age" className={fact} title="Age of the oldest issuer quote the index used, from the Equinox Index service (CoinGecko's last update time).">{info?.asOf ? `${formatAge(Math.max(0, now - info.asOf))} old` : "of unknown age"}</span>
       {" · confidence "}
-      <span data-testid="confidence" className={fact} title="The board's confidence as a share of the price. Margin rises with it, and the program refuses a post above 1%. What it measures comes from the Equinox Index service.">{slot && slot.price > 0n ? confidenceLabel(slot, info) : "—"}</span>
+      <span data-testid="confidence" className={fact} title={boardConfidenceLags(status, info)
+        ? "The board's figure is the last confidence the keeper posted, shown with its age. A figure before it is the Equinox Index service's, as a share of its price. The program refuses a post above 1%."
+        : "The board's confidence as a share of the price. Margin rises with it, and the program refuses a post above 1%. What it measures comes from the Equinox Index service."}>{slot && slot.price > 0n ? confidenceLabel(slot, info, status) : "—"}</span>
     </p>
   );
 }

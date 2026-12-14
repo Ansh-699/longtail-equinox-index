@@ -75,6 +75,17 @@ to 10x leverage, less when the index is less sure of its price.
   confidence as the index quotes it or not at all, so it posts no OpenAI
   price, and the terminal says "Closed to new positions: issuers disagree by
   N%".
+- **OpenAI's index has two levels, and the earlier cap hid that.** In the
+  24 hours before the rollout of 14 Dec 2026 its 1,428 one-minute points
+  fell in two groups: 821 between 802 and 830, and 607 between 959 and
+  1,018, with 11 moves from one group to the other. After the rollout it
+  read 804.38 at 14:10 UTC and 992.90 a minute later (five issuers, then
+  three), and 804.37 again at 14:16 UTC. At 14:32 UTC two issuers quoted
+  803.02 and 804.06 and three quoted 973.67, 1,002.93 and 1,015.64, so the
+  weighted median can land in either group. Until the rollout the index
+  service capped the confidence it reported at 0.9% of the price. The gap
+  never showed, and the market stayed tradable. Uncapped, the same gap
+  reads 26% and the market is closed.
 - **Two ages.** The board's age is the time of the keeper's post. The
   issuer quotes behind the index are older: a basket accepts quotes up to
   900 s old, or 3,600 s for pre-IPO wrappers. The terminal and the
@@ -108,33 +119,49 @@ to 10x leverage, less when the index is less sure of its price.
   hold a small Anthropic position. Their keys were not saved, so they are
   written, and paid for, at every checkpoint.
 
-## Deployed state (14 Dec 2026, 11:35 UTC)
+## Deployed state (14 Dec 2026, 14:30 UTC)
 
 This block is the only part of this page that says what is running. The
 rest describes the code at this commit.
 
-The v2 terminal at <https://equinox.ansht.workers.dev/v2> and the index
-dashboard at <https://equinox.ansht.in> are live, and the five steps above
-work on them. The three commits of 14 Dec 2026 (`0e1630e`, `799b9f2`,
-`22583c5`) are **not deployed**. Until they are, the live system differs
-from this page:
+The 14 Dec changes were rolled out between 14:02 and 14:25 UTC. The v2
+terminal at <https://equinox.ansht.workers.dev/v2> is built from `2c41e76`.
+The keeper on the VM runs `0e1630e`. The index service and the dashboard at
+<https://equinox.ansht.in> run `799b9f2`. Versions, rollback ids and what
+each step did are in [`docs/v2/runbook.md`](docs/v2/runbook.md). The
+readings behind this block are in
+[`docs/status/current.md`](docs/status/current.md).
 
-| This page says | Live on 14 Dec 2026 |
-|---|---|
-| Confidence is not capped | The index service caps it at 0.9% of the price. OpenAI's farthest issuer was 25.2% from the index and its board slot carried 0.900% |
-| OpenAI is closed to new positions | OpenAI is open. Its open interest is 0 |
-| Anthropic carries a 0.5% haircut | Anthropic's confidence is posted as 0 |
-| The terminal shows two ages, the confidence basis, and the liquidity, liquidation and payout sentences | It shows none of them. Its payout tile reads "Paid at the next checkpoint" |
-| The dashboard shows the v2 board price | It does not. The API has no `board` field |
-| The home page and navigation point to `/v2` | The home page reads v1 and links to `/trade`. The navigation has "Trade" (v1) and "Trade v2" |
-| The faucet sends 0.015 SOL to a wallet under 0.01 SOL | It sends 0.05 SOL to a wallet under 0.02 SOL |
-| v1 is retired | v1 is running: its market maker answers at `api.ansht.in/v1/mm/status` |
+- **OpenAI is closed to new positions.** Its mode has been reduce-only
+  since 14:02 UTC. At 14:32 UTC the index service reported "Issuers disagree
+  by 26.3% (limit 1.0%)". The keeper posts no OpenAI price, so the board
+  still holds the one from 14:08 UTC and it is stale. Nobody holds OpenAI,
+  so no account is frozen.
+- **Anthropic carries the 0.5% single-source haircut**, which makes its
+  initial margin 20% (5x). All eight accounts that hold it had positive
+  free collateral at 14:32 UTC.
+- **SpaceX and Tesla are posted as before.** Their confidence was 0.21% and
+  0.40% of the price at 14:32 UTC.
+- **Charts start at 14:08 UTC.** Restarting the index service emptied its
+  24 hours of history. It refills at one point a minute.
+- **A live run with a new wallet** (`scripts/e2e/v2.mts`) was started
+  against this site after the rollout. Its result is recorded in
+  [`docs/status/current.md`](docs/status/current.md) when it has run.
 
-The keeper on the VM runs commit `bd4ebd1`: it pays withdrawals after
-checkpoints and budgets early checkpoints. Read from the rollup at 11:35
-UTC: eight accounts hold positions, all in Anthropic, 480 lots (4.8 shares)
-long and 480 short. They are the quote bot, the admin and six test wallets,
-five of them the abandoned ones.
+Not done, or not deployed:
+
+- **The terminal's confidence line.** This commit changes it, and the
+  change is not deployed. On OpenAI the live terminal reads "confidence
+  ±0.90% · largest issuer gap, 5 issuers". The ±0.90% is the board's last
+  post, from 14:08 UTC. The issuers' gap is the 26% in the notice beside it.
+- **v1 still runs.** `api.ansht.in/v1/mm/status` answered `running: true`
+  at 14:32 UTC. `/pre-ipo` reads it, so stopping it waits until after the
+  hackathon deadline. The market API was deployed with `V1_JOBS` on, so the
+  v1 faucet still works: the devnet Launch page depends on it.
+- **The health check on the VM** is still the older v1-only script. It
+  fails every minute on v1's stale TSLA oracle and alerts nobody.
+- **The keeper's public status** is not served:
+  `https://api.ansht.in/v2/status` answers 404.
 
 ## How much does one bad quote cost?
 

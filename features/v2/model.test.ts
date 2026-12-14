@@ -3,7 +3,7 @@ import { NO_MARKET, type BookPage, type PriceSlot, type Receipt, type UserAccoun
 import {
   accountSummary, ASK, BID, bookSide, candlesFromPoints, windowStats, initialMarginBps, lotsFromShares, shortAddress, marketStatus, myOrders, orderProblem, positionViews, priceFromUsd, priceUsd, sharesOf, topOfBook,
   marketLimit, orderMargin, previewOrder, usdcAtoms,
-  confidenceLabel, formatAge, indexInfo, marketNotices, reduceOnlyReason, reduceOnlyRefusal, staleHoldings, staleNotice, type IndexInfo,
+  boardConfidenceLags, confidenceLabel, formatAge, indexInfo, marketNotices, reduceOnlyReason, reduceOnlyRefusal, staleHoldings, staleNotice, type IndexInfo,
 } from "./model";
 
 const SCALE = 10_000; // one lot = 0.01 share; $76.84 per share = 768,400 atoms per lot
@@ -295,9 +295,36 @@ describe("what the terminal says about a market", () => {
 
   it("labels the board's confidence with what it measures, and one issuer's 0.5% as a policy haircut", () => {
     const half = slot(1_000_000n, { confidence: 5_000n });
-    expect(confidenceLabel(half, info({ confidenceBasis: "single-source floor", sources: 1 }))).toBe("±0.50% · policy haircut, one issuer");
-    expect(confidenceLabel(slot(1_000_000n, { confidence: 1_300n }), info({ confidenceBasis: "max deviation", sources: 5 }))).toBe("±0.13% · largest issuer gap, 5 issuers");
-    expect(confidenceLabel(half, null)).toBe("±0.50% · as posted by the keeper");
+    const fresh = marketStatus(0, 0, half, 1_004);
+    expect(confidenceLabel(half, info({ confidenceBasis: "single-source floor", sources: 1 }), fresh)).toBe("±0.50% · policy haircut, one issuer");
+    expect(confidenceLabel(slot(1_000_000n, { confidence: 1_300n }), info({ confidenceBasis: "max deviation", sources: 5 }), fresh)).toBe("±0.13% · largest issuer gap, 5 issuers");
+    expect(confidenceLabel(half, null, fresh)).toBe("±0.50% · as posted by the keeper");
+  });
+
+  // OpenAI on 14 Dec 2026: the board still held the 0.90% posted before the index stopped capping its confidence.
+  const capped = slot(1_000_000n, { confidence: 9_000n });
+  const apart = info({ confidencePct: 26.267, confidenceBasis: "max deviation", sources: 5, pauseReason: "Issuers disagree by 26.3% (limit 1.0%)" });
+  const agreeing = info({ confidencePct: 0.9, confidenceBasis: "max deviation", sources: 5 });
+
+  it("keeps the confidence line as it was while the board's price is fresh and the index is tradable", () => {
+    expect(confidenceLabel(capped, agreeing, marketStatus(0, 0, capped, 1_010))).toBe("±0.90% · largest issuer gap, 5 issuers"); // 10 s is still fresh
+    expect(confidenceLabel(capped, agreeing, marketStatus(1, 0, capped, 1_004))).toBe("±0.90% · largest issuer gap, 5 issuers"); // a mode alone changes nothing
+    expect(boardConfidenceLags(marketStatus(0, 0, capped, 1_010), agreeing)).toBe(false);
+  });
+
+  it("never passes a stale board's confidence off as the issuers' current gap", () => {
+    const old = marketStatus(1, 0, capped, 1_000 + 8 * 60 + 5);
+    expect(confidenceLabel(capped, apart, old)).toBe("±26.3% at the index service (largest issuer gap, 5 issuers) · board last posted ±0.90%, 8 min ago");
+    // The index calls the market not tradable before the slot's 10 s run out: the board's figure is already history.
+    expect(confidenceLabel(capped, apart, marketStatus(0, 0, capped, 1_004))).toBe("±26.3% at the index service (largest issuer gap, 5 issuers) · board last posted ±0.90%, 4 s ago");
+    // Stale because the keeper stopped, while the issuers agree.
+    expect(confidenceLabel(capped, agreeing, marketStatus(0, 0, capped, 1_011))).toBe("±0.90% at the index service (largest issuer gap, 5 issuers) · board last posted ±0.90%, 11 s ago");
+    expect(confidenceLabel(capped, info({ confidencePct: 0.5, confidenceBasis: "single-source floor", sources: 1 }), marketStatus(0, 0, capped, 1_045)))
+      .toBe("±0.50% at the index service (policy haircut, one issuer) · board last posted ±0.90%, 45 s ago");
+    // No answer from the index service: only what the board holds, and how old it is.
+    expect(confidenceLabel(capped, null, marketStatus(0, 0, capped, 1_045))).toBe("board last posted ±0.90%, 45 s ago");
+    expect(confidenceLabel(capped, info({ pauseReason: "Index degraded (no price)" }), marketStatus(0, 0, capped, 1_004))).toBe("board last posted ±0.90%, 4 s ago");
+    expect(boardConfidenceLags(old, null)).toBe(true);
   });
 
   it("reads the index service's row, leaving what an older deployment lacks as unknown", () => {
