@@ -60,6 +60,11 @@ flowchart LR
   MM -- quotes from the LP vault --> BK
 ```
 
+The last arrow is the design. The repository ships no market maker for the
+vault. `scripts/v2/quote-bot.mjs` is an operator test bot of fixed size that
+trades from an operator test wallet, and the LP vault takes no public
+deposits (see "Trust and audit boundaries").
+
 ## Accounts
 
 | Where | Accounts | Notes |
@@ -84,6 +89,25 @@ voids (see below).
 3. **Prices and funding.** The keeper posts index quotes (refused if
    degraded, stale or wider than 1%; moves capped per second). Funding and
    liquidation trigger on the median of book mid, index and last trade.
+   - **Confidence** is the largest distance between the index and any
+     issuer price it used. Nothing caps it. The keeper posts it as quoted
+     or not at all, and the program refuses a post whose confidence is
+     above 1% of the price. A market with one issuer carries 0.5% of the
+     price, a policy haircut. Allowed leverage falls with confidence, from
+     the market's maximum at 0 to 1x at 1%.
+   - **A refused market goes stale after 10 s.** The program then takes no
+     new position in it, pauses its funding, and holds every account with
+     a position in it: no withdrawal, no new or larger position in any
+     market, no liquidation. So the runbook closes a market whose issuers
+     disagree by more than 1% to new positions first, while its open
+     interest is 0. OpenAI, with five pre-IPO wrappers that are different
+     legal claims, is the case in point. A stale slot is posted again only
+     at or under 0.8%, so a market at the limit does not flap.
+   - **Board age is the keeper's post time.** The keeper stamps each post
+     with its own clock. The issuer quotes behind it are older: a basket
+     accepts quotes up to 900 s old, or 3,600 s for pre-IPO wrappers. The
+     terminal and the dashboard show the issuer quote age next to the
+     board age.
 4. **Checkpoint.** The keeper begins (books locked, rings empty); anyone
    sends one `CheckpointUser` per changed account (writes the withdrawable
    limit, commits the account); the keeper finishes (commits board,
@@ -91,10 +115,19 @@ voids (see below).
 5. **Withdrawal (one signature).** `RequestWithdrawal` debits collateral in
    the rollup and commits the ticket with a post-commit action that runs
    `PayWithdrawal` on L1. Payout is capped by the last complete checkpoint
-   plus deposits since, and can be re-sent by anyone.
+   plus deposits since, and can be re-sent by anyone. A withdrawal inside
+   that cap is paid in seconds. The rest is paid after the next checkpoint:
+   the keeper sends `PayWithdrawal` itself once the checkpoint lands.
+   Checkpoints for withdrawals are at least 5 minutes apart and limited per
+   day; otherwise within 12 hours.
 6. **Liquidation.** Permissionless and partial. Losses go to insurance
    first, then the LP vault up to what its margin allows; anything left is
-   bad debt on the account.
+   bad debt on the account. When the vault cannot carry what the book left
+   over, the program answers `InsufficientMargin` and reverts the book's
+   fills too; the keeper then sends the liquidation once more without the
+   vault, so the book's share still closes. No liquidation has happened on
+   devnet yet. On 14 Dec 2026 the insurance fund and the LP vault held no
+   collateral, and `LpConfig` did not exist.
 7. **Close.** Accounts release (commit and undelegate) and close on L1 for
    their rent. Markets go Closing, close their books (rent back to the
    market), undelegate, then close on L1.
@@ -136,9 +169,21 @@ markets may need the finish split. Not tested with more than one market.
 | Anyone | consume events, checkpoint users, crank funding, liquidate, `PayWithdrawal` | pay to anyone but the owner's ATA, or more than the cap |
 | Admin | list, halt, close markets; set roles, fees, LP limits; pause | take from the vault: there is no admin withdrawal path |
 | Guardian | pause deposits or trading | anything else |
-| LP strategy key | quote from the LP vault inside its band and position caps | withdraw LP funds |
+| LP strategy key | place and cancel orders for the LP vault inside its band and position caps. It can take as well as post | withdraw LP funds |
 | MagicBlock validator | order and execute rollup transactions, delay or drop commits | forge signatures; it can censor and reorder, and a reset rolls back unpaid state |
 | Index service | supply prices | bypass the confidence, staleness and move-cap checks |
+
+Two limits that are open today:
+
+* **The LP strategy key can take.** A stolen key could trade the vault
+  empty against a wallet the thief controls. The vault therefore takes no
+  public deposits until the program enforces post-only for that key.
+* **The fee payer can be drained.** `RequestWithdrawal` charges the
+  `Checkpoint` account directly, about 0.001006 SOL once an account has
+  used its 25 sponsored commits. Many small requests empty it. Nothing
+  refills it automatically, because a refill would feed the drain. The
+  keeper caps its own checkpoint spend per day and a health check watches
+  the balance. The fix needs a program upgrade.
 
 Audit scope, in order of risk:
 

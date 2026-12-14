@@ -20,7 +20,7 @@ header, devnet 2,575.
 | Delegations per market | 27 | **1** | account lists |
 | Delegation deposit per market | 0.06 to 0.09, not refunded | about 0.0025, not refunded | per-account figure measured on v1 (0.0023 to 0.0028); unmeasured on v2 |
 | Commits per checkpoint | 27 per market | 2 + markets + changed users | design; see below |
-| Commit fees per day | 0.118 per market, measured on v1 at one checkpoint per 30 min | commits sponsored so far, 6,000 lamports per withdrawal action (measured on devnet); formula below | |
+| Commit fees per day | 0.118 per market, measured on v1 at one checkpoint per 30 min | 0.001 per committed account after its first 25 (measured on devnet, 8 Dec); 0.014 per checkpoint on 14 Dec, 0.028 a day at the 12-hour cadence; formula below | |
 | Can a market be closed for its rent? | only after the teardown opcodes (68 to 72) | yes: `CloseBooks` + `CloseMarket` | |
 
 ## One-off setup (mainnet, rent RPC)
@@ -101,11 +101,27 @@ first checkpoints after a market lists are free. Keep the payer funded with
 charged commits).
 
 A checkpoint commits the board, the `Checkpoint`, every open market and
-every account that changed since the last one. A withdrawal commits the
-ticket once and runs one post-commit action. keeper-v2 starts a checkpoint
-only when something changed and a withdrawal waits, the cadence passed, or
-the unchecked notional crossed its threshold; an idle exchange commits
-nothing.
+every account that changed since the last one or holds an open position. A
+withdrawal commits the ticket once and runs one post-commit action. keeper-v2
+starts a checkpoint only when something changed and the cadence passed, a
+withdrawal waits that the checkpoint would vouch for in full, or the
+unchecked notional crossed its threshold; an idle exchange commits nothing.
+
+**Measured on 14 Dec 2026.** The checkpoint that finished at 08:03:52 UTC
+took 14,000,000 lamports from the payer: 8 user accounts, 4 markets, the
+board and the `Checkpoint`, at 1,000,000 each. All eight users hold open
+positions, so every checkpoint writes them whether or not they traded. The
+payer held 493,265,600 lamports afterwards, and still did at 11:35 UTC. The
+fixed part is 6 commits (4 markets, the board, the `Checkpoint`); each
+account with an open position adds one.
+
+**What the 30-minute default cost.** At 30 minutes those 14 commits are
+14 x 48 x 0.001 = 0.672 SOL a day. The Solana history of the `Checkpoint`
+account shows 48 checkpoints a day on 9 to 11 Dec, then two gaps while the
+payer was empty: 12 Dec 20:24 to 13 Dec 11:13 UTC and 13 Dec 12:14 to
+14 Dec 08:03 UTC. No checkpoint means no payout above what the last
+checkpoint vouched for. On 14 Dec the cadence became 12 hours (now the
+keeper's default): 14 x 2 x 0.001 = 0.028 SOL a day.
 
 Commit fee per day, at 0.001 SOL per committed account:
 
@@ -118,13 +134,30 @@ Commit fee per day, at 0.001 SOL per committed account:
 | --- | --- | --- |
 | every 60 s | 13 x 1,440 x 0.001 = 18.7 SOL/day | 56 x 1,440 x 0.001 = 80.6 SOL/day |
 | every 5 min | 3.7 SOL/day | 16.1 SOL/day |
-| every 30 min (keeper default) | 0.62 SOL/day | 2.7 SOL/day |
+| every 30 min (the default until 14 Dec) | 0.62 SOL/day | 2.7 SOL/day |
 | every 6 h | 0.052 SOL/day | 0.22 SOL/day |
+| every 12 h (keeper default) | 0.026 SOL/day | 0.112 SOL/day |
 
-The keeper defaults to 30 minutes. Withdrawals do not wait for the cadence,
-because a pending withdrawal starts a checkpoint by itself, so a slower
-cadence only widens how much profit waits for the next checkpoint. For
-comparison, v1 at 30 minutes committed 27 accounts per market: 27 x 48 x
+The keeper defaults to 12 hours (`CHECKPOINT_CADENCE_SECONDS=43200`). A
+withdrawal that the last checkpoint and later deposits already cover is paid
+at once and needs no checkpoint. A withdrawal above that, such as profit
+made since, starts a checkpoint early when one would vouch for it in full.
+Early checkpoints are at least 300 s apart
+(`CHECKPOINT_MIN_GAP_SECONDS`), and the last 24 hours of checkpoint spend
+plus the next estimate must fit 0.06 SOL
+(`CHECKPOINT_DAILY_BUDGET_LAMPORTS=60000000`). Past the budget the
+withdrawal waits for the next cadence checkpoint, at most 12 hours.
+
+The budget bounds what the keeper spends. It does not bound the payer:
+`RequestWithdrawal` charges the payer directly (0.001006 SOL once the ticket
+has used its 25 sponsored commits, as measured above). Anyone can therefore
+drain the payer with small requests. For that reason nothing tops the payer
+up automatically: a refill would only feed the drain. The health check
+reports a payer that falls faster than the budget explains, and the fix (the
+ticket committed inside `CheckpointUser`, or a cooldown per account) needs a
+program upgrade.
+
+For comparison, v1 at 30 minutes committed 27 accounts per market: 27 x 48 x
 0.001 = 1.30 SOL per market per day, which matches the measured burn.
 
 ## Compute (measured, LiteSVM, local mode)

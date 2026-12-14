@@ -1,0 +1,32 @@
+# /etc/systemd/system/equinox-index.service
+#
+# NOT COMPARED WITH THE VM. Copied on 14 Dec 2026 from
+# services/index/deploy/equinox-index.service without reading the host. Run
+# `systemctl cat equinox-index` on the VM and compare every line before trusting or
+# installing this file. What to compare is listed in deploy/vm/README.md.
+#
+# Variable names for /etc/stockstream/index.env (every one is optional; values live only
+# on the VM): COINGECKO_API_KEY COINGECKO_PLAN INDEX_POLL_S HOST PORT INDEX_CORS_ORIGINS
+# INDEX_HISTORY. Meanings and defaults: services/index/.env.example.
+# The rollup RPC and the price board address are not variables: services/index/v2.json.
+[Unit]
+Description=Equinox Index (CoinGecko issuer baskets)
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=stockstream
+EnvironmentFile=-/etc/stockstream/index.env
+WorkingDirectory=/opt/equinox/services/index
+ExecStart=/usr/bin/node src/server.ts
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+
+[Install]
+WantedBy=multi-user.target

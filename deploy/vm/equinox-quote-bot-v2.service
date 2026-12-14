@@ -1,0 +1,40 @@
+# /etc/systemd/system/equinox-quote-bot-v2.service
+#
+# NOT COMPARED WITH THE VM. Written on 14 Dec 2026 from scripts/v2/quote-bot.mjs and
+# docs/v2/runbook.md without reading the host. Run `systemctl cat equinox-quote-bot-v2`
+# on the VM and compare every line before trusting or installing this file.
+# What to compare is listed in deploy/vm/README.md.
+#
+# The bot is a test fixture: one post-only bid and one post-only ask of fixed size per
+# market, from an operator test wallet. It is not a market maker.
+#
+# Variable names for /etc/stockstream/quote-bot-v2.env (values live only on the VM):
+#   required: KEYPAIR
+#   optional: ER_RPC_URL
+# Size, spread and interval are flags of the script (--notional, --spread-bps, --interval).
+[Unit]
+Description=Equinox v2 quote bot (operator test fixture, fixed size)
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=stockstream
+# Optional: on the VM as read on 14 Dec 2026 there is no such file, and the unit passes
+# the key on the command line (--keypair /etc/stockstream/eqv2/alice.json).
+EnvironmentFile=-/etc/stockstream/quote-bot-v2.env
+WorkingDirectory=/opt/equinox-v2
+# quote-bot-markets.json leaves OpenAI out: the market is closed to new positions while
+# its issuers disagree by more than the program's 1% confidence limit.
+ExecStart=/usr/bin/node scripts/v2/quote-bot.mjs --markets deploy/vm/quote-bot-markets.json --send
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ReadOnlyPaths=/etc/stockstream
+
+[Install]
+WantedBy=multi-user.target

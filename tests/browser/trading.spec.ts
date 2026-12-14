@@ -23,7 +23,8 @@ async function login(page: Page) {
   // finishes its own async POST /api/auth/session -- authorizeSession()
   // needs the LATTER, or it can race a still-null `protocol` on a cold
   // (not-yet-warmed) dev server and silently no-op.
-  await expect(page.getByRole("region", { name: "Equinox status" }).getByText("authenticated", { exact: true })).toBeVisible({ timeout: 10_000 });
+  // The status strip reads auth.authenticated as "Wallet: signed in" (components/layout/status-strip.tsx).
+  await expect(page.getByRole("region", { name: "Equinox status" }).getByText("signed in", { exact: true })).toBeVisible({ timeout: 10_000 });
 }
 
 async function authorizeSession(page: Page) {
@@ -64,8 +65,12 @@ test("login shows the active wallet, matching the test-mode signer's address", a
 });
 
 test("market panel renders the configured market", async ({ page }) => {
+  // The terminal takes its markets from config/equinox-deployment.json: ANTHROPIC-PERP by
+  // default (features/trading/trading-terminal.tsx), and ?market= selects another listed one.
   await page.goto("/trade");
-  await expect(page.locator(".market-panel h1")).toContainText("AAPL-PERP");
+  await expect(page.locator(".market-panel h1")).toContainText("ANTHROPIC-PERP");
+  await page.goto("/trade?market=OPENAI-PERP");
+  await expect(page.locator(".market-panel h1")).toContainText("OPENAI-PERP");
 });
 
 test("open orders panel honestly reports unavailable -- no mock orders are ever shown", async ({ page }) => {
@@ -245,9 +250,16 @@ test("no server secret names appear anywhere in the rendered page or its scripts
 });
 
 test("landing page states the product and launches the terminal", async ({ page }) => {
+  // The home page and /v2 read the devnet rollup and the index service. Keep this run on the
+  // fixture servers: nothing below depends on that data.
+  await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Perpetual futures on US stocks");
-  await page.getByRole("link", { name: "Launch App" }).click();
-  await expect(page).toHaveURL(/\/trade$/);
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Perpetual futures on tokenized assets");
+  // The hero's call to action. It opens the v2 terminal: v1 is retired and nothing links to /trade.
+  const launch = page.getByTestId("chrome-cta");
+  await expect(launch).toHaveText("Launch App");
+  await expect(page.locator('a[href="/trade"]')).toHaveCount(0);
+  await launch.click();
+  await expect(page).toHaveURL(/\/v2$/);
   await expect(page.getByRole("button", { name: "Sign in to trade" })).toBeVisible();
 });

@@ -1,0 +1,39 @@
+# /etc/systemd/system/equinox-keeper-v2.service
+#
+# NOT COMPARED WITH THE VM. Written on 14 Dec 2026 from services/keeper-v2/README.md
+# and docs/v2/runbook.md without reading the host. Run `systemctl cat equinox-keeper-v2`
+# on the VM and compare every line before trusting or installing this file.
+# What to compare is listed in deploy/vm/README.md.
+#
+# Variable names for /etc/stockstream/keeper-v2.env (values live only on the VM):
+#   required: ER_RPC_URL VALIDATOR L1_RPC_URL KEEPER_KEYPAIR INDEX_URL MARKETS_JSON STATUS_PORT
+#   optional: CHECKPOINT_CADENCE_SECONDS CHECKPOINT_MIN_GAP_SECONDS CHECKPOINT_DAILY_BUDGET_LAMPORTS
+#             CHECKPOINT_NOTIONAL_AT_RISK STATE_DIR TICK_MS FUNDING_INTERVAL_SECONDS
+# Meanings and defaults: services/keeper-v2/README.md ("Run").
+[Unit]
+Description=Equinox v2 keeper (prices, fills, funding, liquidations, checkpoints, payouts)
+Wants=network-online.target
+After=network-online.target
+# The keeper exits after 60 s without a successful tick. Never stop restarting it.
+StartLimitIntervalSec=0
+
+[Service]
+User=stockstream
+EnvironmentFile=/etc/stockstream/keeper-v2.env
+WorkingDirectory=/opt/equinox-v2
+ExecStart=/usr/bin/node services/keeper-v2/src/keeper.ts --send
+Restart=always
+RestartSec=2
+# /var/lib/equinox-keeper-v2 holds spend.json, the checkpoint spend ledger (STATE_DIR default).
+# Without it the ledger fails closed and only cadence checkpoints run.
+StateDirectory=equinox-keeper-v2
+# Hardening: the process needs the network, its key file and the ledger.
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ReadOnlyPaths=/etc/stockstream
+
+[Install]
+WantedBy=multi-user.target

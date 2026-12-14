@@ -7,7 +7,8 @@ test.beforeEach(async () => {
 });
 
 async function signIn(page: Page) {
-  await page.getByRole("button", { name: "Connect wallet" }).click();
+  // Exact: Settings also has a "Disconnect wallet" button, which a substring match would click.
+  await page.getByRole("button", { name: "Connect wallet", exact: true }).click();
   await page.getByRole("button", { name: "Test Wallet" }).click();
 }
 
@@ -50,7 +51,11 @@ test("switching the active wallet clears an authorized session immediately", asy
   await radios.first().click();
   await expect(page.locator(".wallet-button").first()).toContainText("...", { timeout: 10_000 });
 
-  await page.getByRole("link", { name: "Trade", exact: true }).click();
+  // The navigation's Trade link opens the v2 terminal. Sessions belong to the v1 terminal, which
+  // nothing but this Settings link reaches (a client-side link: a reload would end the test sign-in).
+  await expect(page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Trade", exact: true })).toHaveAttribute("href", "/v2");
+  await page.getByRole("link", { name: "Enable on Trade" }).click();
+  await expect(page).toHaveURL(/\/trade/);
   await page.getByRole("button", { name: "Authorize session" }).click();
   await expect(page.getByRole("button", { name: "Revoke session" })).toBeVisible({ timeout: 10_000 });
 
@@ -66,7 +71,8 @@ test("switching the active wallet clears an authorized session immediately", asy
 
   // And trading with the new wallet must go through a fresh authorization,
   // not the old session's key.
-  await page.getByRole("link", { name: "Trade", exact: true }).click();
+  await page.getByRole("link", { name: "Enable on Trade" }).click();
+  await expect(page).toHaveURL(/\/trade/);
   await expect(page.getByRole("button", { name: "Authorize session" })).toBeVisible();
 });
 
@@ -96,7 +102,7 @@ test("logging out clears the active wallet selection", async ({ page }) => {
 
   await page.locator(".wallet-chip").click();
   await page.getByRole("dialog").getByRole("button", { name: "Disconnect" }).click();
-  await expect(page.getByRole("button", { name: "Connect wallet" })).toBeVisible({ timeout: 10_000 });
+  await expect(page.getByRole("button", { name: "Connect wallet", exact: true })).toBeVisible({ timeout: 10_000 });
 
   // Logging back in must never silently reuse the old selection as an
   // implicit wallets[0] pick -- it goes back to the fail-closed state.

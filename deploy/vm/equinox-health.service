@@ -1,0 +1,38 @@
+# /etc/systemd/system/equinox-health.service  (run by equinox-health.timer)
+#
+# NOT COMPARED WITH THE VM. Copied on 14 Dec 2026 from
+# services/market-maker/deploy/equinox-health.service without reading the host. Run
+# `systemctl cat equinox-health` on the VM and compare every line before trusting or
+# installing this file. What to compare is listed in deploy/vm/README.md.
+#
+# Read-only checks. Exits 1 when something stopped landing. Alerts when the set of
+# problems changes, every ALERT_REPEAT_S while it lasts, and once on recovery.
+# /var/lib/equinox-health/state.json holds what was last alerted on and an hour of fee
+# payer readings.
+#
+# Variable names for /etc/stockstream/health.env (every one is optional; values live only
+# on the VM):
+#   alerts: ALERT_WEBHOOK ALERT_WEBHOOK_URL ALERT_REPEAT_S STATE_PATH
+#   v2:     KEEPER_V2_STATUS_URL EQV2_ER_RPC_URL EQV2_CHECKPOINT MIN_PAYER_RUNWAY_DAYS
+#           MAX_CHECKPOINT_AGE_S CHECKPOINT_DAILY_BUDGET_LAMPORTS
+#   v1:     V1_CHECKS (0 skips every v1 check) MM_STATUS_URL SOLANA_RPC_URL SKIP_MARKETS
+#           MIN_SOL_KEEPER MIN_SOL_BOT MAX_ORACLE_AGE_S MAX_PYTH_AGE_S MAX_TICK_AGE_S
+#           MAX_COMMIT_AGE_S MAX_SOURCE_AGE_S MAX_LANDED_AGE_S
+# Meanings and defaults: the header of scripts/health-check.mjs.
+[Unit]
+Description=Equinox health check
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=stockstream
+EnvironmentFile=-/etc/stockstream/health.env
+Environment=MM_STATUS_URL=http://127.0.0.1:8080/v1/mm/status
+WorkingDirectory=/opt/equinox
+StateDirectory=equinox-health
+ExecStart=/usr/bin/node scripts/health-check.mjs
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true

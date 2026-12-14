@@ -1,0 +1,15 @@
+# /etc/systemd/system/equinox-health.timer
+#
+# NOT COMPARED WITH THE VM. Copied on 14 Dec 2026 from
+# services/market-maker/deploy/equinox-health.timer without reading the host. Run
+# `systemctl cat equinox-health.timer` on the VM and compare before trusting it.
+[Unit]
+Description=Run the Equinox health check every minute
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target
