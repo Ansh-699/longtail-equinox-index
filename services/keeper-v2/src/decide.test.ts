@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import * as v2 from "../../../clients/equinox-v2/src/index.ts";
 import {
   checkpointDecision,
+  checkpointEstimate,
   checkpointLimit,
   checkpointUsers,
   fundingDue,
@@ -13,6 +14,10 @@ import {
   makersToConsume,
   nextPost,
   openMarkets,
+  payable,
+  payoutBackoffSeconds,
+  payoutDecision,
+  retryWithoutLp,
   type CheckpointPolicy,
 } from "./decide.ts";
 
@@ -87,6 +92,15 @@ describe("liquidation scan", () => {
     expect(liquidationCandidates([under], b, 111, new Set())).toEqual([]);
     expect(liquidationCandidates([under, worse], b, 100, new Set([B]))).toEqual([{ owner: A, markets: [0] }]);
   });
+
+  it("retries without the LP vault only on the program's InsufficientMargin", () => {
+    // As the rollup reports it, and as a simulation log does.
+    expect(retryWithoutLp('{"InstructionError":[1,{"Custom":28694}]}')).toBe(true);
+    expect(retryWithoutLp("Program failed: custom program error: 0x7016")).toBe(true);
+    expect(retryWithoutLp('{"InstructionError":[1,{"Custom":28706}]}')).toBe(false); // NotLiquidatable
+    expect(retryWithoutLp("not confirmed: 5sig")).toBe(false);
+    expect(retryWithoutLp(null)).toBe(false); // a dry run
+  });
 });
 
 describe("checkpoint decision", () => {
@@ -160,6 +174,34 @@ describe("checkpoint decision", () => {
     expect(decide({ users: waiting, policy: { ...spaced, cadenceSeconds: 60 }, now: 1_060 })).toEqual({ action: "run", reason: "cadence" });
   });
 
+  it("estimates one commit per user due, per open market, for the board and for the checkpoint", () => {
+    // The 14 Dec checkpoint: 8 users and 4 markets cost exactly 14,000,000 lamports.
+    expect(checkpointEstimate(8, 4)).toBe(14_000_000n);
+    expect(checkpointEstimate(0, 1)).toBe(3_000_000n);
+  });
+
+  it("holds early checkpoints to the daily budget and never the cadence", () => {
+    const waiting = [user(A, 0n, [{ market: 0, base: 2n }], { withdrawDebitedTotal: 5n, ckptLimit: 4n })];
+    const big = [user(A, 0n, [{ market: 0, base: 10n }])];
+    const budget = (spent24h: bigint) => ({ spent24h, estimate: 14_000_000n, dailyLamports: 60_000_000n });
+    // 46 + 14 = 60 fits exactly; one lamport more does not.
+    expect(decide({ users: waiting, budget: budget(46_000_000n) })).toEqual({ action: "run", reason: "withdrawals waiting" });
+    expect(decide({ users: waiting, budget: budget(46_000_001n) })).toEqual({
+      action: "idle",
+      reason: "budget: withdrawals waiting, but 46000001 lamports spent in 24 h plus 14000000 for this checkpoint exceed 60000000",
+    });
+    const blocked = decide({ users: big, budget: budget(60_000_000n) });
+    expect(blocked.action).toBe("idle");
+    expect(blocked.action === "idle" && blocked.reason).toMatch(/^budget: notional at risk/);
+    // The cadence runs with the budget long gone (a lost ledger counts as spent).
+    expect(decide({ users: waiting, now: 1_060, budget: budget(600_000_000n) })).toEqual({ action: "run", reason: "cadence" });
+    // The gap is checked first, a running checkpoint is always resumed, and nothing due stays idle.
+    const spaced = { cadenceSeconds: 1_000, notionalAtRisk: 10_000_000n, minGapSeconds: 300 };
+    expect(decide({ users: waiting, policy: spaced, budget: budget(60_000_000n) })).toEqual({ action: "idle", reason: "withdrawals waiting: next checkpoint in 290 s" });
+    expect(decide({ checkpoint: ckpt({ inProgress: 1 }), budget: budget(60_000_000n) })).toEqual({ action: "resume" });
+    expect(decide({ budget: budget(60_000_000n) })).toEqual({ action: "idle", reason: "not due" });
+  });
+
   it("includes changed, holding, dirty and closed-slot users once, without closed markets", () => {
     const ex = exchange(3, 0b10n);
     const users = [
@@ -173,6 +215,65 @@ describe("checkpoint decision", () => {
       { owner: B, positionMarkets: [] },
     ]);
     expect(openMarkets(ex)).toEqual([0, 2]);
+  });
+});
+
+describe("payout mirrors custody.rs pay_withdrawal", () => {
+  // The fixture's user: record 65537048577 with limit 0 and 1,100,000 of deposits counted in it.
+  const alice = v2.decodeUserAccount(sample("user"));
+  const running = v2.decodeCheckpoint(sample("checkpoint")); // complete id 0, 65537048576 in progress
+  const complete = { ...running, inProgress: 0, completeId: alice.ckptId };
+  const open = { ...v2.decodeExchange(sample("exchange")), pause: 0 };
+  const receipt = (depositedTotal: bigint, paidTotal = 0n): v2.Receipt => ({ owner: alice.owner, depositedTotal, paidTotal });
+  const ticket = (requestedTotal: bigint): v2.WithdrawTicket => ({ owner: alice.owner, requestedTotal });
+  const decide = (extra: Partial<Parameters<typeof payoutDecision>[0]>) =>
+    payoutDecision({ exchange: open, checkpoint: complete, user: alice, receipt: receipt(1_600_000n), ticket: ticket(400_000n), ...extra });
+
+  it("decodes the layouts the fixture records for the receipt and the ticket", () => {
+    const build = (disc: string, layout: { size: number; fields: Record<string, number> }, values: Record<string, bigint>) => {
+      const bytes = new Uint8Array(layout.size);
+      bytes.set(new TextEncoder().encode(disc));
+      bytes.set(sample("user").subarray(16, 48), layout.fields.owner);
+      for (const [field, value] of Object.entries(values)) new DataView(bytes.buffer).setBigUint64(layout.fields[field], value, true);
+      return bytes;
+    };
+    const r = v2.decodeReceipt(build("EQ2RCPT_", fixture.layouts.Receipt, { deposited_total: 1_600_000n, paid_total: 7n }));
+    const k = v2.decodeWithdrawTicket(build("EQ2TICKT", fixture.layouts.WithdrawTicket, { requested_total: 400_000n }));
+    expect(r).toEqual(receipt(1_600_000n, 7n));
+    expect(k).toEqual(ticket(400_000n));
+    expect(decide({ receipt: r, ticket: k })).toEqual({ pay: true, amount: 399_993n });
+  });
+
+  it("pays a request inside the deposits made since the record, up to them", () => {
+    // 500,000 deposited since the record, limit 0.
+    expect(decide({})).toEqual({ pay: true, amount: 400_000n });
+    expect(decide({ ticket: ticket(700_000n) })).toEqual({ pay: true, amount: 500_000n });
+    expect(decide({ ticket: ticket(700_000n), receipt: receipt(1_600_000n, 500_000n) })).toEqual({ pay: false, reason: "nothing payable" });
+    // Deposits below what the record counted add nothing (saturating, as in the program).
+    expect(payable(alice, ticket(700_000n), receipt(1_000_000n))).toBe(0n);
+  });
+
+  it("pays profit up to the limit the checkpoint wrote, less what was paid", () => {
+    const profit = { ...alice, ckptLimit: 900_000n };
+    expect(decide({ user: profit, receipt: receipt(1_100_000n, 300_000n), ticket: ticket(800_000n) })).toEqual({ pay: true, amount: 500_000n });
+    expect(decide({ user: profit, receipt: receipt(1_100_000n, 300_000n), ticket: ticket(950_000n) })).toEqual({ pay: true, amount: 600_000n });
+    expect(decide({ user: profit, receipt: receipt(1_100_000n, 900_000n), ticket: ticket(950_000n) })).toEqual({ pay: false, reason: "nothing payable" });
+    // The cap saturates at u64::MAX instead of wrapping.
+    const max = (1n << 64n) - 1n;
+    expect(payable({ ...alice, ckptLimit: max }, ticket(max), receipt(1_600_000n, 1n))).toBe(max - 1n);
+  });
+
+  it("never sends while the record is ahead of the last complete checkpoint, or paused", () => {
+    // The fixture's checkpoint is still running: the program answers CheckpointAhead.
+    expect(decide({ checkpoint: running })).toEqual({ pay: false, reason: "record ahead of the last complete checkpoint" });
+    expect(decide({ checkpoint: { ...complete, completeId: alice.ckptId - 1n } }).pay).toBe(false);
+    expect(decide({ checkpoint: { ...complete, completeId: alice.ckptId + 1n } }).pay).toBe(true);
+    expect(decide({ exchange: { ...open, pause: v2.PAUSE_WITHDRAWALS } })).toEqual({ pay: false, reason: "withdrawals paused" });
+    expect(decide({ ticket: { owner: B, requestedTotal: 400_000n } })).toEqual({ pay: false, reason: "accounts of different owners" });
+  });
+
+  it("backs off from 15 s to 15 minutes, doubling", () => {
+    expect([0, 1, 2, 3, 4, 5, 6, 7, 8, 50].map(payoutBackoffSeconds)).toEqual([0, 15, 30, 60, 120, 240, 480, 900, 900, 900]);
   });
 });
 

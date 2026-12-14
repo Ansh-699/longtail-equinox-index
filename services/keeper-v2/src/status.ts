@@ -47,3 +47,31 @@ export class Status {
     return { startedAt: this.startedAt, uptimeSeconds: now - this.startedAt, healthy, jobs };
   }
 }
+
+type Report = ReturnType<Status["report"]>;
+
+/**
+ * What `GET /status/public` may show of a full report: health, job ages,
+ * counts and last signatures, and the named sections. Error text, start
+ * time and anything added to the full report later stay out.
+ */
+export function publicStatus<T extends Report & { checkpoint: unknown; payer: unknown; keeperL1: unknown; markets: unknown }>(full: T) {
+  return {
+    healthy: full.healthy,
+    jobs: Object.fromEntries(
+      Object.entries(full.jobs).map(([name, j]) => [
+        name,
+        { ageSeconds: j.ageSeconds, landed: j.landed, failed: j.failed, lastSignature: j.lastSignature },
+      ]),
+    ),
+    checkpoint: full.checkpoint as T["checkpoint"],
+    payer: full.payer as T["payer"],
+    keeperL1: full.keeperL1 as T["keeperL1"],
+    markets: full.markets as T["markets"],
+  };
+}
+
+/** True once no tick has succeeded for `limitMs`: the process then exits and systemd restarts it. */
+export function stalled(lastOkMs: number, nowMs: number, limitMs = 60_000): boolean {
+  return nowMs - lastOkMs > limitMs;
+}

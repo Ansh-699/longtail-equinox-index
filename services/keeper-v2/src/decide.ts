@@ -12,14 +12,18 @@ import {
   MODE_ACTIVE,
   MODE_REDUCE_ONLY,
   NO_MARKET,
+  PAUSE_WITHDRAWALS,
   needsCheckpoint,
+  programError,
   type Checkpoint,
   type Exchange,
   type FillRing,
   type Market,
   type PriceBoard,
   type PriceSlot,
+  type Receipt,
   type UserAccount,
+  type WithdrawTicket,
 } from "../../../clients/equinox-v2/src/index.ts";
 import type { Address } from "@solana/kit";
 
@@ -92,6 +96,16 @@ export function liquidationCandidates(users: UserAccount[], board: PriceBoard, n
     }));
 }
 
+/**
+ * `Liquidate` with the LP vault as backstop reverts with `InsufficientMargin`
+ * when the vault cannot carry what the book left over (liquidation.rs), and
+ * that takes the book fills down with it. Without the vault the book's share
+ * still closes, so that failure is worth one retry.
+ */
+export function retryWithoutLp(error: string | null): boolean {
+  return error !== null && programError(error)?.name === "InsufficientMargin";
+}
+
 // ---- checkpoint ------------------------------------------------------
 
 export type CheckpointPolicy = {
@@ -102,6 +116,24 @@ export type CheckpointPolicy = {
   /** Least time between two checkpoints the cadence did not ask for: each one is paid by the fee payer. Default 300. */
   minGapSeconds?: number;
 };
+
+/** What the rollup charges the fee payer for each account a checkpoint commits. */
+export const COMMIT_LAMPORTS = 1_000_000n;
+
+/** A checkpoint commits each user it writes, each open market, the price board and itself. */
+export function checkpointEstimate(usersDue: number, openMarketCount: number): bigint {
+  return BigInt(usersDue + openMarketCount + 2) * COMMIT_LAMPORTS;
+}
+
+/**
+ * The daily allowance for checkpoints the cadence did not ask for. The
+ * cadence is never held back; a withdrawal or the notional rule starts a
+ * checkpoint only while the last 24 hours of spend plus this one's estimate
+ * stay inside `dailyLamports`.
+ */
+export type CheckpointBudget = { spent24h: bigint; estimate: bigint; dailyLamports: bigint };
+
+export const budgetBlocks = (budget: CheckpointBudget) => budget.spent24h + budget.estimate > budget.dailyLamports;
 
 /**
  * Users the running checkpoint `pendingId` still needs (a slot that changed
@@ -169,8 +201,10 @@ export function checkpointDecision(args: {
   board: PriceBoard;
   now: number;
   policy: CheckpointPolicy;
+  /** Left out, no budget applies. */
+  budget?: CheckpointBudget;
 }): CheckpointDecision {
-  const { checkpoint, exchange, markets, users, board, now, policy } = args;
+  const { checkpoint, exchange, markets, users, board, now, policy, budget } = args;
   if (checkpoint.inProgress) return { action: "resume" };
   if (markets.some((m) => m.eventsPushed !== m.eventsConsumed)) return { action: "idle", reason: "fills pending: consume first" };
   const due = markets.some((m) => m.needsCount > 0) || checkpoint.dirtyUsers > 0n;
@@ -184,7 +218,55 @@ export function checkpointDecision(args: {
   if (!early) return { action: "idle", reason: "not due" };
   const wait = (policy.minGapSeconds ?? 300) - since;
   if (wait > 0) return { action: "idle", reason: `${early}: next checkpoint in ${wait} s` };
+  if (budget && budgetBlocks(budget)) {
+    return {
+      action: "idle",
+      reason: `budget: ${early}, but ${budget.spent24h} lamports spent in 24 h plus ${budget.estimate} for this checkpoint exceed ${budget.dailyLamports}`,
+    };
+  }
   return { action: "run", reason: early };
+}
+
+// ---- payout (custody.rs) ---------------------------------------------
+
+const U64_MAX = (1n << 64n) - 1n;
+
+/** `custody.rs` `payable`: `min(requested, limit + deposits since the record) - paid`, floored at zero. */
+export function payable(user: UserAccount, ticket: WithdrawTicket, receipt: Receipt): bigint {
+  const depositsSince = receipt.depositedTotal > user.ckptDeposits ? receipt.depositedTotal - user.ckptDeposits : 0n;
+  const sum = user.ckptLimit + depositsSince;
+  const cap = sum > U64_MAX ? U64_MAX : sum;
+  const due = ticket.requestedTotal < cap ? ticket.requestedTotal : cap;
+  return due > receipt.paidTotal ? due - receipt.paidTotal : 0n;
+}
+
+export type PayoutDecision = { pay: false; reason: string } | { pay: true; amount: bigint };
+
+/**
+ * Whether `PayWithdrawal` on L1 would move tokens now, from the L1 copies of
+ * the accounts it reads (`custody.rs` `pay_withdrawal`). It refuses while
+ * withdrawals are paused and while the user's record is ahead of the last
+ * complete checkpoint, and it succeeds without paying when nothing is
+ * payable, so the keeper sends only when this says an amount would move.
+ */
+export function payoutDecision(l1: {
+  exchange: Exchange;
+  checkpoint: Checkpoint;
+  user: UserAccount;
+  receipt: Receipt;
+  ticket: WithdrawTicket;
+}): PayoutDecision {
+  const { exchange, checkpoint, user, receipt, ticket } = l1;
+  if ((exchange.pause & PAUSE_WITHDRAWALS) !== 0) return { pay: false, reason: "withdrawals paused" };
+  if (user.owner !== receipt.owner || ticket.owner !== receipt.owner) return { pay: false, reason: "accounts of different owners" };
+  if (user.ckptId > checkpoint.completeId) return { pay: false, reason: "record ahead of the last complete checkpoint" };
+  const amount = payable(user, ticket, receipt);
+  return amount > 0n ? { pay: true, amount } : { pay: false, reason: "nothing payable" };
+}
+
+/** Seconds to leave a user alone after `failures` failed payouts in a row: 15, 30, ... up to 15 minutes. */
+export function payoutBackoffSeconds(failures: number): number {
+  return failures <= 0 ? 0 : Math.min(15 * 2 ** Math.min(failures - 1, 10), 900);
 }
 
 // ---- funding ---------------------------------------------------------
