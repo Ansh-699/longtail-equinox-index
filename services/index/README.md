@@ -138,6 +138,9 @@ index.
   their age.
 - `stale` is true once the post is more than 10 seconds old, the program's
   maximum price age. The program opens no position on a stale price.
+- A closed market's last post stays on the board. The API returns its
+  `price` at any age. The dashboard's "v2 board price" card prints "No
+  current price" once `ageS` is 86,400 (24 hours) or more.
 - History points keep the board price of their moment, and null where it was
   unread or stale.
 

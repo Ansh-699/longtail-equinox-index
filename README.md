@@ -119,78 +119,81 @@ to 10x leverage, less when the index is less sure of its price.
   hold a small Anthropic position. Their keys were not saved, so they are
   written, and paid for, at every checkpoint.
 
-## Deployed state (14 Dec 2026, 17:15 UTC)
+## Deployed state (14 Dec 2026, 18:41 UTC)
 
 This block is the only part of this page that says what is running. The
 rest describes the code at this commit. Each reading below was taken from
-the public endpoints or from Solana devnet at the time it names. Which
-commit each service runs, the Worker versions and the rollback ids are the
-operator's record. They are kept in the working repository's runbook and
-were not read again for this block.
+the public endpoints, the rollup or Solana devnet at the time it names.
+Which commit each service runs, the times of the deployments, the Worker
+versions and the rollback ids are the operator's record. They are kept in
+the working repository's runbook and were not read again for this block.
 
 - **The site** at <https://equinox.ansht.workers.dev> serves the build of
-  the working repository's commit `b7fd6c9`, by the operator's record of a
-  deployment at about 15:17 UTC. At 17:15 UTC `/v2` loaded the chunk
-  `v2-terminal-DvI1VNEn.js`. At 16:44 UTC its bundle carried that commit's
-  price line: on a stale or closed market it leads with the index
-  service's confidence and labels the board's last post with its age.
-- **OpenAI is closed to new positions.** At 17:15 UTC the index service
+  the working repository's commit `2b33935`, by the operator's record of a
+  deployment at 18:21 UTC. That build carries the fixes for an audit of
+  the live site made earlier that day. At 18:34 UTC `/v2` loaded the chunk
+  `v2-terminal-BnGEy4rK.js`. Read on the live pages at the same time: both
+  "Equinox Index" links on `/v2` open the dashboard at
+  <https://equinox.ansht.in/index>. The price line ends with "Data by
+  CoinGecko API". The market header says "settles in test USDC". The
+  header's Explorer icon opens the v2 program, and "Docs" opens the public
+  repository's README. "Launch" is not in the navigation. `/launch`
+  carries "v1 is retired on devnet" and no link to `/launch/mainnet`.
+- **The index dashboard and the v1 docs site** were deployed at 18:23 UTC,
+  by the operator's record. At 18:41 UTC the dashboard's page was
+  `services/index/public/index.html` of this commit, byte for byte. It
+  holds the rule that prints "No current price" for a board post 24 hours
+  old or older. At 18:34 UTC the docs site said that it documents v1, and
+  its "Open app" went to `/v2`.
+- **OpenAI is closed to new positions.** At 18:34 UTC the index service
   reported "Issuers disagree by 26.4% (limit 1.0%)" and `tradable: false`,
   and the board's mode was reduce-only. The keeper posts no OpenAI price,
   so the board still holds the post of 14:08:28 UTC, with a confidence of
-  0.90%, and it is stale.
+  0.90%, and it is stale. That post is 24 hours old at 14:08 UTC on
+  15 Dec 2026. If the market is still closed then, the terminal's market
+  header, the home page and the dashboard's board card stop showing it as
+  a price. The site's rule for that was read in its live bundle at 18:36
+  UTC.
 - **Anthropic carries the 0.5% single-source haircut**
-  (`confidenceBasis: "single-source floor"` at 17:15 UTC), which makes its
+  (`confidenceBasis: "single-source floor"` at 18:34 UTC), which makes its
   initial margin 20% (5x).
-- **SpaceX and Tesla are posted as before.** At 16:44 and 17:15 UTC their
-  board posts were 0 to 2 s old. At 17:15 UTC both index confidences were
-  0.12% of the price.
+- **SpaceX and Tesla are posted as before.** At 18:34 UTC their board
+  posts were 0 to 2 s old, and their index confidences were 0.10% and
+  0.04% of the price.
 - **Charts start at 14:08:29 UTC.** Restarting the index service emptied
-  its 24 hours of history. It refills at one point a minute: 186 points at
-  17:15 UTC.
-- **A live run with a new wallet** (`scripts/e2e/v2.mts`) is recorded as
-  passing at 14:22 UTC, against that day's earlier site build. Its Solana
-  devnet transactions were read again at 17:09 UTC. The
-  [faucet sent 1,000 test USDC](https://explorer.solana.com/tx/2mKh1GcCN4yJhdF3FAHcenZemrn35Hs5qDL5CbzoPjkiUATrSczb1p7BRg6AYUcEkNwj1oyVjopvGk9MrV8niA3?cluster=devnet)
-  at 14:21:20 UTC, the wallet
-  [opened its account](https://explorer.solana.com/tx/65iKnL2g9suGacTU8Bw8D7g73CGRXn5YYFWfa4xrEvSJxvYQUbYh5Bmk8scb1ZqqaAeZX4Ftdd4KFLTG3jEzPGBF?cluster=devnet)
+  its 24 hours of history. It refills at one point a minute: 264 points at
+  18:34 UTC.
+- **A live run with a new wallet** (`scripts/e2e/v2.mts`) passed at 18:25
+  UTC against this build, by its log: 45 seconds and 8 wallet prompts from
+  a new wallet to a paid withdrawal, with OpenAI read as "Closed to new
+  positions: issuers disagree by 26.1%". The operator ran it. Its
+  transactions were read again at 18:30 UTC on Solana devnet and at 18:31
+  UTC on the rollup, and each is finalized without an error. The wallet is
+  [`DCKn3KrS…`](https://explorer.solana.com/address/DCKn3KrSeVzUeDJZk3uBPQeGYv6ZoJzB1bTF8BtRjy3W?cluster=devnet).
+  The
+  [faucet sent 1,000 test USDC](https://explorer.solana.com/tx/w3XcbwrjAsNbSPPWwBSSGzx7N48NHCtHXLBcMZKfcLAqFJ1dtULvqPSjN4dGhJEubxt7do1goV9juhKiWReVY6N?cluster=devnet)
+  and 0.015 SOL at 18:25:26 UTC, the wallet
+  [opened its account](https://explorer.solana.com/tx/CK7G2HKtUjqAA82a3ZotHdqVdtduGEYGMsHnQtbogdFiTgbzx5u5XEg96VjeepySTdsgYVWUBsxQbURJfRC9v8K?cluster=devnet)
   and
-  [deposited 200 test USDC](https://explorer.solana.com/tx/5HEF8KdkHvWMEpWtmqBRSY8RU6hK3Ys6pkVBZxWVM2yoVkM28MZFQ5SRCE5QXpKRsYFa93e797oaJPeE6Vnvorc?cluster=devnet),
+  [deposited 200 test USDC](https://explorer.solana.com/tx/5tVWQ23y3aAn3PwmofBSvJLTovKwdCuPx16NozzfKsV75bwA6qQGaTQxYCZsgtuWjAePQjQJQoKMd5N6xi3ChD7C?cluster=devnet),
   and a
-  [withdrawal of 25 test USDC was paid](https://explorer.solana.com/tx/2KqxyMnmYRoouyHyNqTyYMazAV5ykVKwV6ekUdR27hJnFhpxwxU28MDzmC9jbGwmZ9LppjYVz4cwht9X8eDyifCD?cluster=devnet)
-  at 14:21:52 UTC in a transaction signed by the rollup's validator. The
-  wallet's token balance went from 800 to 825 test USDC. The trade, the
-  one-click cancel and the withdrawal request are rollup transactions.
-  They were not read again for this block.
+  [withdrawal of 25 test USDC was paid](https://explorer.solana.com/tx/5u4NA7txadEusWCzZQWhh2dCmuv9yXEipBwLjg6bNmU3K1dNtoMnKUMBv76udkH4WyeHWFD9abCpt3VbyrH15uQ?cluster=devnet)
+  at 18:25:49 UTC in a transaction signed by the rollup's validator. The
+  wallet's token balance went from 800 to 825 test USDC. The two trades,
+  the one-click order and cancel, and the withdrawal request are five
+  rollup transactions. An earlier run passed at 14:22 UTC against an
+  earlier site build of that day.
 - **v1 still runs.** `api.ansht.in/v1/mm/status` answered `running: true`
-  at 17:15 UTC. `/pre-ipo` reads it, so stopping it waits until after the
+  at 18:34 UTC. `/pre-ipo` reads it, so stopping it waits until after the
   hackathon deadline.
 - **The keeper's public status** is not served:
-  `https://api.ansht.in/v2/status` answered 404 at 17:15 UTC.
-
-**Not deployed yet: the site changes of this commit.** Until the site is
-built from this commit, the live site differs from the rest of this page.
-Read at 17:15 UTC:
-
-- The "Equinox Index" links on the terminal and the home page open
-  `https://api.ansht.in/index`, an older page on the index service's host.
-  At 17:16 UTC it printed "healthy" for OpenAI while the market was closed.
-  The current dashboard is <https://equinox.ansht.in/index>.
-- The terminal's credit reads "Powered by CoinGecko" and sits at the end
-  of a stats strip that scrolls sideways. An audit on 14 Dec 2026 found it
-  out of view at 390 and 1,280 px and cut off at 1,366 px. The home page's
-  first screen shows an index price and no credit. Its credit is further
-  down.
-- "Docs" opens the v1 docs site, the header's Explorer icon opens the v1
-  program, and the market header says "settles in USDC" where it means
-  test USDC.
-- "Launch" is in the navigation. `/launch` carries no retirement notice
-  and links to `/launch/mainnet`.
-- The live site shows a board price whatever its age. This commit shows
-  none once the post is 24 hours old, which OpenAI's will be at 14:08 UTC
-  on 15 Dec 2026 if the market stays closed.
-
-Replace this paragraph and its list when the site is deployed.
+  `https://api.ansht.in/v2/status` answered 404 at 18:34 UTC.
+- **An older index page is still served** at `https://api.ansht.in/index`,
+  on the index service's host. Neither `/v2` nor the home page links to
+  it now. At 18:33 UTC it printed "healthy" for OpenAI while the market
+  was closed.
+  The current dashboard is <https://equinox.ansht.in/index>. Redirecting
+  the older page is a change on that host, and it is not done.
 
 ## How much does one bad quote cost?
 
@@ -242,9 +245,12 @@ price source of the four v2 markets.
   board to Solana, where the transaction stays. A closed market's last
   price stays on the board until the next post: OpenAI's is from 14 Dec
   2026, 14:08 UTC. Positions, PnL and funding are computed from those
-  prices and kept in the accounts. The terminal's market header and the
-  home page show a board price for 24 hours after its post and not after.
-  A held position's index price and PnL still use the board.
+  prices and kept in the accounts. The terminal's market header, the home
+  page and the dashboard's "v2 board price" card show a board price for
+  24 hours after its post and not after. The card then reads "No current
+  price". The API's `board.price` field still returns the number at any
+  age, with `ageS` and `stale` beside it. A held position's index price
+  and PnL still use the board.
 - Attribution: the dashboard's footer reads "Data by CoinGecko API", linked
   to coingecko.com, and each dashboard card carries a "Powered by
   CoinGecko" link. The terminal reads "Data by CoinGecko API" on its price
@@ -354,9 +360,10 @@ copy leaves those out.
 | ![Equinox v2 terminal on ANTHROPIC-PERP](docs/screenshots/08-terminal.png) | ![Sample SpaceX quotes on the index dashboard](docs/screenshots/05-sample-index.png) |
 | ![A 45% higher bStocks price rejected in the replay](docs/screenshots/06-sample-replay.png) | ![The replay on a phone](docs/screenshots/07-sample-mobile.png) |
 
-The terminal screenshot is this commit's terminal on a local development
-server, reading live devnet, taken on 14 Dec 2026 at 17:14 UTC. The three
-dashboard screenshots (13 Dec 2026) use invented prices.
+The terminal screenshot is the live site at
+<https://equinox.ansht.workers.dev/v2>, signed out, in a window of 1,440
+by 900 px, taken on 14 Dec 2026 at 18:33 UTC. Its chart's time axis is in
+UTC. The three dashboard screenshots (13 Dec 2026) use invented prices.
 
 ## Built from 1 Dec 2026
 
