@@ -99,6 +99,8 @@ export type CheckpointPolicy = {
   cadenceSeconds: number;
   /** ...or sooner once this much notional (quote atoms) sits unchecked. */
   notionalAtRisk: bigint;
+  /** Least time between two checkpoints the cadence did not ask for: each one is paid by the fee payer. Default 300. */
+  minGapSeconds?: number;
 };
 
 /**
@@ -127,9 +129,31 @@ export function uncheckedNotional(users: UserAccount[], board: PriceBoard): bigi
   return total;
 }
 
-/** Withdrawal requests above what the last checkpoint vouched for. */
-export function withdrawalsWaiting(users: UserAccount[]): number {
-  return users.filter((u) => u.withdrawDebitedTotal > u.ckptLimit).length;
+/** The payout limit `CheckpointUser` would write for `user` now (checkpoint.rs). */
+export function checkpointLimit(user: UserAccount, board: PriceBoard, now: number): bigint {
+  const h = health(user, board, now);
+  let free = h.equity - h.initial;
+  if (free > user.collateral) free = user.collateral;
+  if (h.stale && free > 0n) free = 0n;
+  const limit = user.withdrawDebitedTotal + free;
+  return limit > 0n ? limit : 0n;
+}
+
+/**
+ * Withdrawal requests a checkpoint taken now would vouch for in full. L1
+ * pays up to `ckptLimit` plus the deposits credited since that record, so a
+ * request inside that needs no checkpoint; an account `CheckpointUser` would
+ * refuse cannot get a new record; and one whose free collateral has gone
+ * negative would only be written a lower limit. Counting any of those starts
+ * a checkpoint on every tick, each paid by the fee payer, and none of them
+ * pays the user a lamport sooner.
+ */
+export function withdrawalsWaiting(exchange: Exchange, users: UserAccount[], board: PriceBoard, now: number): number {
+  return users.filter((u) => {
+    if (u.withdrawDebitedTotal <= u.ckptLimit + (u.creditedDeposits - u.ckptDeposits)) return false;
+    if (!(needsCheckpoint(u) || u.positions.some((p) => p.market !== NO_MARKET && closed(exchange, p.market)))) return false;
+    return checkpointLimit(u, board, now) >= u.withdrawDebitedTotal;
+  }).length;
 }
 
 export type CheckpointDecision =
@@ -139,21 +163,28 @@ export type CheckpointDecision =
 
 export function checkpointDecision(args: {
   checkpoint: Checkpoint;
+  exchange: Exchange;
   markets: Market[];
   users: UserAccount[];
   board: PriceBoard;
   now: number;
   policy: CheckpointPolicy;
 }): CheckpointDecision {
-  const { checkpoint, markets, users, board, now, policy } = args;
+  const { checkpoint, exchange, markets, users, board, now, policy } = args;
   if (checkpoint.inProgress) return { action: "resume" };
   if (markets.some((m) => m.eventsPushed !== m.eventsConsumed)) return { action: "idle", reason: "fills pending: consume first" };
   const due = markets.some((m) => m.needsCount > 0) || checkpoint.dirtyUsers > 0n;
   if (!due) return { action: "idle", reason: "nothing changed" };
-  if (withdrawalsWaiting(users) > 0) return { action: "run", reason: "withdrawals waiting" };
-  if (now - Number(checkpoint.finishedAt) >= policy.cadenceSeconds) return { action: "run", reason: "cadence" };
-  if (uncheckedNotional(users, board) >= policy.notionalAtRisk) return { action: "run", reason: "notional at risk" };
-  return { action: "idle", reason: "not due" };
+  const since = now - Number(checkpoint.finishedAt);
+  if (since >= policy.cadenceSeconds) return { action: "run", reason: "cadence" };
+  const early =
+    withdrawalsWaiting(exchange, users, board, now) > 0 ? "withdrawals waiting"
+    : uncheckedNotional(users, board) >= policy.notionalAtRisk ? "notional at risk"
+    : null;
+  if (!early) return { action: "idle", reason: "not due" };
+  const wait = (policy.minGapSeconds ?? 300) - since;
+  if (wait > 0) return { action: "idle", reason: `${early}: next checkpoint in ${wait} s` };
+  return { action: "run", reason: early };
 }
 
 // ---- funding ---------------------------------------------------------

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import * as v2 from "../../../clients/equinox-v2/src/index.ts";
 import {
   checkpointDecision,
+  checkpointLimit,
   checkpointUsers,
   fundingDue,
   health,
@@ -89,7 +90,7 @@ describe("liquidation scan", () => {
 });
 
 describe("checkpoint decision", () => {
-  const policy: CheckpointPolicy = { cadenceSeconds: 60, notionalAtRisk: 10_000_000n };
+  const policy: CheckpointPolicy = { cadenceSeconds: 60, notionalAtRisk: 10_000_000n, minGapSeconds: 5 };
   const ckpt = (extra: Partial<v2.Checkpoint> = {}): v2.Checkpoint => ({
     inProgress: 0, completeId: 1n, pendingId: 1n, finishedAt: 1_000n, usersWritten: 0n, dirtyUsers: 0n, dirtyRemaining: 0n, ...extra,
   });
@@ -97,7 +98,7 @@ describe("checkpoint decision", () => {
   const b = board(1_000_000n, 1_000);
   const holder = user(A, 0n, [{ market: 0, base: 2n }]);
   const decide = (extra: Partial<Parameters<typeof checkpointDecision>[0]>) =>
-    checkpointDecision({ checkpoint: ckpt(), markets: [market()], users: [holder], board: b, now: 1_010, policy, ...extra });
+    checkpointDecision({ checkpoint: ckpt(), exchange: exchange(1), markets: [market()], users: [holder], board: b, now: 1_010, policy, ...extra });
 
   it("resumes a checkpoint already running", () => {
     expect(decide({ checkpoint: ckpt({ inProgress: 1 }) })).toEqual({ action: "resume" });
@@ -110,11 +111,53 @@ describe("checkpoint decision", () => {
   });
 
   it("runs for waiting withdrawals, on the cadence, or when enough notional is unchecked", () => {
-    expect(decide({ users: [user(A, 0n, [], { withdrawDebitedTotal: 5n, ckptLimit: 4n })] })).toEqual({ action: "run", reason: "withdrawals waiting" });
+    expect(decide({ users: [user(A, 0n, [{ market: 0, base: 2n }], { withdrawDebitedTotal: 5n, ckptLimit: 4n })] })).toEqual({ action: "run", reason: "withdrawals waiting" });
     expect(decide({ now: 1_060 })).toEqual({ action: "run", reason: "cadence" });
     expect(decide({ users: [user(A, 0n, [{ market: 0, base: 10n }])] })).toEqual({ action: "run", reason: "notional at risk" });
     // A dirty account alone (LP move, liquidation reward) also makes it due.
     expect(decide({ markets: [market({ needsCount: 0 })], checkpoint: ckpt({ dirtyUsers: 1n }), now: 1_060 }).action).toBe("run");
+  });
+
+  it("mirrors the limit checkpoint.rs would write", () => {
+    const long = (collateral: bigint, entry: bigint, debited: bigint) => user(A, collateral, [{ market: 0, base: 2n, entry }], { withdrawDebitedTotal: debited });
+    // equity 1,100,000, initial 200,000: free is 900,000, under the 1,000,000 of collateral.
+    expect(checkpointLimit(long(1_000_000n, 1_900_000n, 7n), b, 1_010)).toBe(900_007n);
+    // Free collateral never exceeds the collateral itself.
+    expect(checkpointLimit(long(100n, 0n, 7n), b, 1_010)).toBe(107n);
+    // A stale price counts only the negative part.
+    expect(checkpointLimit(long(1_000_000n, 1_900_000n, 7n), b, 1_011)).toBe(7n);
+    // Under initial margin the shortfall comes off the limit, down to zero.
+    expect(checkpointLimit(long(0n, 2_500_000n, 800_000n), b, 1_010)).toBe(100_000n);
+    expect(checkpointLimit(long(0n, 2_500_000n, 100n), b, 1_010)).toBe(0n);
+  });
+
+  it("takes no checkpoint for a withdrawal that one would not pay sooner", () => {
+    const idle = { action: "idle", reason: "not due" };
+    // Inside the deposits credited since the last record: L1 pays it already.
+    expect(decide({ users: [user(A, 0n, [], { creditedDeposits: 5n, withdrawDebitedTotal: 5n })] })).toEqual(idle);
+    expect(decide({ users: [user(A, 0n, [{ market: 0, base: 2n }], { creditedDeposits: 9n, ckptDeposits: 8n, withdrawDebitedTotal: 5n, ckptLimit: 4n })] })).toEqual(idle);
+    // Flat and clean: CheckpointUser would refuse it, so its record cannot change.
+    expect(decide({ users: [user(A, 0n, [], { withdrawDebitedTotal: 5n, ckptLimit: 4n })] })).toEqual(idle);
+    // Under initial margin: a new record would only lower the limit. This once ran a checkpoint on every tick.
+    const under = user(A, 0n, [{ market: 0, base: 2n, entry: 2_500_000n }], { withdrawDebitedTotal: 5n, ckptLimit: 4n });
+    expect(decide({ users: [under] })).toEqual(idle);
+    // Once written, the same account is not waiting any more.
+    const written = user(A, 0n, [{ market: 0, base: 2n }], { withdrawDebitedTotal: 5n, ckptLimit: 5n });
+    expect(decide({ users: [written] })).toEqual(idle);
+    // A slot of a closed market makes an otherwise clean account writable.
+    const closedSlot = user(A, 0n, [{ market: 1 }], { withdrawDebitedTotal: 5n, ckptLimit: 4n });
+    expect(decide({ users: [closedSlot], exchange: exchange(2, 0b10n) })).toEqual({ action: "run", reason: "withdrawals waiting" });
+  });
+
+  it("spaces out the checkpoints the cadence did not ask for", () => {
+    const waiting = [user(A, 0n, [{ market: 0, base: 2n }], { withdrawDebitedTotal: 5n, ckptLimit: 4n })];
+    const spaced = { cadenceSeconds: 1_000, notionalAtRisk: 10_000_000n, minGapSeconds: 300 };
+    expect(decide({ users: waiting, policy: spaced })).toEqual({ action: "idle", reason: "withdrawals waiting: next checkpoint in 290 s" });
+    expect(decide({ users: waiting, policy: spaced, now: 1_300 })).toEqual({ action: "run", reason: "withdrawals waiting" });
+    expect(decide({ users: [user(A, 0n, [{ market: 0, base: 10n }])], policy: spaced }).reason).toBe("notional at risk: next checkpoint in 290 s");
+    // The default gap is five minutes, and the cadence is never held back by it.
+    expect(decide({ users: waiting, policy: { cadenceSeconds: 1_000, notionalAtRisk: 10_000_000n }, now: 1_299 }).action).toBe("idle");
+    expect(decide({ users: waiting, policy: { ...spaced, cadenceSeconds: 60 }, now: 1_060 })).toEqual({ action: "run", reason: "cadence" });
   });
 
   it("includes changed, holding, dirty and closed-slot users once, without closed markets", () => {

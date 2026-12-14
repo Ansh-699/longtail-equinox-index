@@ -51,6 +51,7 @@ export type Config = {
   tickMs: number;
   fundingIntervalSeconds: number;
   cadenceSeconds: number;
+  minGapSeconds: number;
   notionalAtRisk: bigint;
   statusPort: number;
   send: boolean;
@@ -65,6 +66,7 @@ export function configFromEnv(env: NodeJS.ProcessEnv, argv: string[]): Config {
     tickMs: Number(env.TICK_MS ?? 1_000),
     fundingIntervalSeconds: Number(env.FUNDING_INTERVAL_SECONDS ?? 60),
     cadenceSeconds: Number(env.CHECKPOINT_CADENCE_SECONDS ?? 1_800),
+    minGapSeconds: Number(env.CHECKPOINT_MIN_GAP_SECONDS ?? 300),
     notionalAtRisk: BigInt(env.CHECKPOINT_NOTIONAL_AT_RISK ?? 1_000_000_000_000),
     statusPort: Number(env.STATUS_PORT ?? 8787),
     send: argv.includes("--send"),
@@ -218,8 +220,8 @@ export class Keeper {
     }
 
     const decision = checkpointDecision({
-      checkpoint: s.checkpoint, markets: s.markets, users: s.users, board: s.board, now: t,
-      policy: { cadenceSeconds: this.config.cadenceSeconds, notionalAtRisk: this.config.notionalAtRisk },
+      checkpoint: s.checkpoint, exchange: s.exchange, markets: s.markets, users: s.users, board: s.board, now: t,
+      policy: { cadenceSeconds: this.config.cadenceSeconds, minGapSeconds: this.config.minGapSeconds, notionalAtRisk: this.config.notionalAtRisk },
     });
     if (decision.action === "idle") return;
     let pendingId = s.checkpoint.pendingId;
