@@ -144,9 +144,11 @@ export function LaunchView({ network = "devnet" }: { network?: LaunchNetwork }) 
             <div className="flex items-center gap-2">
               <h1 className="text-[24px] font-semibold tracking-tight text-[var(--t-text)]">Pulse</h1>
               <Badge tone="up"><Rocket className="h-3 w-3" /> Launchpad · {network}</Badge>
-              <Link href={network === "mainnet" ? "/launch" : "/launch/mainnet"} className="text-[12px] text-[var(--t-link)] hover:underline">{network === "mainnet" ? "Devnet" : "Mainnet"} →</Link>
+              {/* The devnet page does not link to the mainnet one: that page spends real funds and is not part of the entry. */}
+              {network === "mainnet" ? <Link href="/launch" className="text-[12px] text-[var(--t-link)] hover:underline">Devnet →</Link> : null}
             </div>
             <p className="text-[12.5px] text-[var(--t-text-3)]">Stock-themed tokens on Meteora bonding curves, priced in USDC, live from the chain.</p>
+            {network === "devnet" ? <p data-testid="launch-test-tokens" className="mt-1 max-w-[720px] text-[12.5px] leading-snug text-[var(--t-text-2)]">The tokens listed here are leftover test tokens on Solana devnet. Those named E2E were created by v1&apos;s automated test runs. None has any value, and every $ figure on this page is test USDC.</p> : null}
           </div>
           <label className="flex h-9 items-center gap-1.5 rounded-full border border-[var(--t-border)] bg-[var(--t-surface)] px-3 text-[12px] text-[var(--t-text-2)]" title="Amount each ⚡ button buys">
             <Zap className="h-3.5 w-3.5 text-[var(--t-up)]" aria-hidden /> Quick buy $

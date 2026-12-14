@@ -4,6 +4,7 @@ import {
   accountSummary, ASK, BID, bookSide, candlesFromPoints, windowStats, initialMarginBps, lotsFromShares, shortAddress, marketStatus, myOrders, orderProblem, positionViews, priceFromUsd, priceUsd, sharesOf, topOfBook,
   marketLimit, orderMargin, previewOrder, usdcAtoms,
   boardConfidenceLags, confidenceLabel, formatAge, indexInfo, marketNotices, reduceOnlyReason, reduceOnlyRefusal, staleHoldings, staleNotice, type IndexInfo,
+  MAX_SHOWN_PRICE_AGE_SECONDS, shownPrice,
 } from "./model";
 
 const SCALE = 10_000; // one lot = 0.01 share; $76.84 per share = 768,400 atoms per lot
@@ -73,6 +74,18 @@ describe("units", () => {
     expect(lotsFromShares(0.001, SCALE, 1n)).toBeNull();
     expect(lotsFromShares(1.07, SCALE, 5n)).toBe(105n); // a multiple of the lot size
     expect(sharesOf(250n, SCALE)).toBe(2.5);
+  });
+});
+
+describe("the board price on screen", () => {
+  it("shows a post for 24 hours and no longer, whatever the market's mode", () => {
+    expect(MAX_SHOWN_PRICE_AGE_SECONDS).toBe(86_400);
+    const posted = slot(8_043_500n); // published at t = 1,000 s
+    expect(shownPrice(posted, SCALE, 1_000)).toBe(804.35);
+    expect(shownPrice(posted, SCALE, 1_000 + 86_399)).toBe(804.35);
+    expect(shownPrice(posted, SCALE, 1_000 + 86_400)).toBeNull();
+    expect(shownPrice(slot(0n), SCALE, 1_000)).toBeNull();
+    expect(shownPrice(undefined, SCALE, 1_000)).toBeNull();
   });
 });
 

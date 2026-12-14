@@ -35,6 +35,14 @@ export function initialMarginBps(slot: PriceSlot): bigint {
 export const usd = (atoms: bigint): number => Number(atoms) / ATOMS_PER_USDC;
 /** An on-chain price (atoms per lot) as dollars per share. */
 export const priceUsd = (price: bigint, scale: number): number => Number(price) / scale;
+/**
+ * The board price to put on screen, or null. The index is built from CoinGecko data, and the index
+ * service keeps none of it past 24 hours. The board keeps a closed market's last post for as long
+ * as nobody posts again, so a post older than that is not shown as a price. `now` is in seconds.
+ */
+export const MAX_SHOWN_PRICE_AGE_SECONDS = 86_400;
+export const shownPrice = (slot: PriceSlot | undefined, scale: number, now: number): number | null =>
+  slot && slot.price > 0n && now - Number(slot.publishTime) < MAX_SHOWN_PRICE_AGE_SECONDS ? priceUsd(slot.price, scale) : null;
 /** A size in lots as shares. */
 export const sharesOf = (lots: bigint, scale: number): number => (Number(lots) * scale) / ATOMS_PER_USDC;
 

@@ -6,11 +6,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BrandMark } from "@/components/ui/brand-mark";
+import { COINGECKO_CREDIT, COINGECKO_URL } from "@/features/v2/config";
 import { AppPreview, PREVIEW_TABS, type PerpDemoData, type TabId } from "./app-preview";
 import { ChromeCta } from "./chrome-cta";
 import styles from "./landing.module.css";
 
-const SPONSORS = [["MagicBlock", "/landing/magicblock.jpg"], ["PreStocks", "/landing/prestocks.png"], ["Meteora", "/landing/meteora.svg"]] as const;
+const SPONSORS = [["MagicBlock", "/landing/magicblock.jpg"], ["PreStocks", "/landing/prestocks.png"]] as const;
 
 export function LandingHero({ demo }: { demo: PerpDemoData }) {
   const [tab, setTab] = useState<TabId>("trade");
@@ -72,6 +73,9 @@ export function LandingHero({ demo }: { demo: PerpDemoData }) {
                   ))}
                 </span>
               </span>
+              <span className={styles.credDivider} aria-hidden />
+              {/* In words, not a logo: the first screen shows an index price, and this is its source. */}
+              <a className={styles.credItem} data-testid="coingecko-credit" href={COINGECKO_URL} target="_blank" rel="noopener noreferrer" style={{ color: "inherit", textDecoration: "underline", textUnderlineOffset: 3 }}>{COINGECKO_CREDIT}</a>
             </span>
           </div>
         </div>

@@ -23,11 +23,11 @@ import { RESOLUTIONS } from "@/features/trading/use-candles";
 import type { V3Book } from "@/features/trading/use-v3-book";
 import { requestTestFunds } from "@/lib/faucet-client";
 import { marketPair } from "@/lib/v3-markets";
-import { explorerTx, V2_CONFIG, type V2Market } from "./config";
+import { ARCHITECTURE_URL, COINGECKO_CREDIT, COINGECKO_URL, explorerTx, indexDashboardUrl, V2_CONFIG, type V2Market } from "./config";
 import { rollup } from "./chain";
 import {
   accountSummary, ASK, BID, bookSide, candlesFromPoints, initialMarginBps, formatShares, formatUsd, lotsFromShares, marketStatus, myOrders, orderProblem, positionViews, priceFromUsd, priceUsd,
-  marketLimit, MAX_PRICE_AGE_SECONDS, orderMargin, previewOrder, shortAddress, sharesOf, usd, usdcAtoms, windowStats, type Level,
+  marketLimit, MAX_PRICE_AGE_SECONDS, orderMargin, previewOrder, shortAddress, sharesOf, shownPrice, usd, usdcAtoms, windowStats, type Level,
   boardConfidenceLags, confidenceLabel, formatAge, marketNotices, reduceOnlyRefusal, staleHoldings, type IndexInfo,
 } from "./model";
 import { useActions, useBase, useIndexHistory, useIndexSummary, useRollup, type LogEntry } from "./use-v2";
@@ -105,7 +105,7 @@ export function V2Terminal() {
   const stale = !!rollupState.error || !data?.market || now * 1000 - data.fetchedAt > MAX_PRICE_AGE_SECONDS * 1000;
 
   // The index price the rollup trades on, appended to the history so the last candle is live.
-  const indexPrice = slot && slot.price > 0n ? priceUsd(slot.price, market.scale) : null;
+  const indexPrice = shownPrice(slot, market.scale, now);
   const publishTime = slot ? Number(slot.publishTime) : 0;
   const points = useMemo(() => {
     const last = history.points[history.points.length - 1];
@@ -183,18 +183,18 @@ export function V2Terminal() {
         <p data-testid="liquidity-note">{LIQUIDITY_RULE} {myPosition === 0n ? "All open interest belongs to operator test wallets." : "Open interest is yours and operator test wallets'."}</p>
         <p data-testid="liquidation-note">{LIQUIDATION_RULE}</p>
       </section>
-      <section aria-label="Equinox status" className="flex h-[32px] shrink-0 items-center gap-4 border-t border-[var(--t-border)] px-4 text-[12px] text-[var(--t-text-3)]">
+      <section aria-label="Equinox status" className="flex min-h-[32px] shrink-0 flex-wrap items-center gap-x-4 gap-y-0.5 border-t border-[var(--t-border)] px-4 py-1 text-[12px] text-[var(--t-text-3)]">
         <span className="flex items-center gap-1.5">
           <span aria-hidden className={`h-1.5 w-1.5 rounded-full ${status.state === "open" ? "bg-[var(--t-up)]" : "bg-[var(--t-text-2)]"}`} />
           <span className={status.state === "open" ? "text-[var(--t-up)]" : "text-[var(--t-text-2)]"}>{status.state === "open" ? "Index price live in the rollup" : status.label}</span>
         </span>
-        <span className="hidden sm:inline">Solana devnet · test funds</span>
+        <span data-testid="test-funds">Solana devnet · test funds</span>
         <span className="hidden md:inline">Wallet: <span className="text-[var(--t-text-2)]">{owner ? "signed in" : "signed out"}</span></span>
         <span className="hidden lg:inline">One vault · cross margin · book in a MagicBlock rollup</span>
         <div className="ml-auto hidden items-center gap-4 sm:flex">
           <a href="https://docs.magicblock.gg/" target="_blank" rel="noopener noreferrer" className="transition-colors hover:text-[var(--t-text)]">MagicBlock</a>
-          <a href={`${V2_CONFIG.indexUrl}/index?symbol=${baseOf(market)}`} target="_blank" rel="noopener noreferrer" className="transition-colors hover:text-[var(--t-text)]">Equinox Index</a>
-          <a href="https://github.com/Ansh-699/Equinox/tree/main/docs/v2" target="_blank" rel="noopener noreferrer" className="transition-colors hover:text-[var(--t-text)]">How v2 works</a>
+          <a href={indexDashboardUrl(market.symbol)} target="_blank" rel="noopener noreferrer" className="transition-colors hover:text-[var(--t-text)]">Equinox Index</a>
+          <a href={ARCHITECTURE_URL} target="_blank" rel="noopener noreferrer" className="transition-colors hover:text-[var(--t-text)]">How v2 works</a>
         </div>
       </section>
       <TxToasts toasts={toasts} />
@@ -219,6 +219,9 @@ function PriceFacts({ status, slot, info, now }: { status: Status; slot: PriceSl
       <span data-testid="confidence" className={fact} title={boardConfidenceLags(status, info)
         ? "The board's figure is the last confidence the keeper posted, shown with its age. A figure before it is the Equinox Index service's, as a share of its price. The program refuses a post above 1%."
         : "The board's confidence as a share of the price. Margin rises with it, and the program refuses a post above 1%. What it measures comes from the Equinox Index service."}>{slot && slot.price > 0n ? confidenceLabel(slot, info, status) : "—"}</span>
+      {" · "}
+      {/* On this line because it wraps: the stats strip above scrolls sideways and cut the credit off. */}
+      <a data-testid="coingecko-credit" href={COINGECKO_URL} target="_blank" rel="noopener noreferrer" className={`whitespace-nowrap underline underline-offset-2 ${fact}`}>{COINGECKO_CREDIT}</a>
     </p>
   );
 }
@@ -262,7 +265,7 @@ function MarketPicker({ market, onSelect, slots, now }: { market: V2Market; onSe
             {marketPair(market.symbol)}
             <span className="rounded bg-[var(--t-surface-3)] px-1 py-px text-[9.5px] font-semibold tracking-normal text-[var(--t-text-2)]">PERP</span>
           </span>
-          <span className="mt-0.5 hidden text-[11px] text-[var(--t-text-3)] sm:inline">{market.name} perpetual · cross margin · settles in USDC</span>
+          <span className="mt-0.5 text-[11px] text-[var(--t-text-3)]"><span className="hidden sm:inline">{market.name} perpetual · cross margin · </span>settles in test USDC</span>
         </span>
         <ChevronDown className={`h-4 w-4 text-[var(--t-text-2)] transition-transform ${open ? "rotate-180" : ""}`} strokeWidth={1.75} />
       </button>
@@ -323,9 +326,8 @@ function MarketBar({ market, onSelect, price, day, status, loading, slots, now, 
         <Stat label="Funding / 8h" value={premiumBps === null ? "—" : `${(Number(premiumBps) / 100).toFixed(2)}%`} tone={premiumBps === null || premiumBps === 0n ? undefined : premiumBps > 0n ? "down" : "up"} />
         <div className="flex shrink-0 flex-col justify-center gap-0.5">
           <span className="text-[10.5px] leading-none text-[var(--t-text-3)]">Price source</span>
-          <a href={`${V2_CONFIG.indexUrl}/index?symbol=${baseOf(market)}`} target="_blank" rel="noopener noreferrer" className="text-[13px] font-medium leading-none text-[var(--t-text)] underline decoration-[var(--t-text-3)] underline-offset-2">Equinox Index</a>
+          <a href={indexDashboardUrl(market.symbol)} target="_blank" rel="noopener noreferrer" className="text-[13px] font-medium leading-none text-[var(--t-text)] underline decoration-[var(--t-text-3)] underline-offset-2">Equinox Index</a>
         </div>
-        <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener noreferrer" className="shrink-0 text-[10.5px] leading-none text-[var(--t-text-3)] underline underline-offset-2" title="Data by CoinGecko API">Powered by CoinGecko</a>
       </div>
       <span className="ml-auto hidden shrink-0 lg:block" title="One vault, cross-margin accounts, an order book that lives in a MagicBlock rollup. Test funds only."><span className="tk-chip">v2 · devnet</span></span>
     </section>
@@ -512,7 +514,7 @@ function Account({ auth, owner, signingReady, base, summary, hasRollupAccount, a
     </section>
   );
   if (!owner) return frame(<>
-    <p className="text-[12px] leading-relaxed text-[var(--t-text-2)]">Sign in with Phantom, Solflare or Backpack on devnet. A wallet is your account, and collateral stays in the program vault on Solana.</p>
+    <p className="text-[12px] leading-relaxed text-[var(--t-text-2)]">Sign in with Phantom, Solflare or Backpack on devnet. A wallet is your account, and collateral stays in the program vault on Solana. The funds here are devnet test tokens with no value.</p>
     <button type="button" className={BUTTON} onClick={openWalletDrawer}>Sign in</button>
   </>);
   if (!base) return frame(<p className="flex items-center gap-2 text-[12px] text-[var(--t-text-2)]"><Spinner className="h-3.5 w-3.5" /> Reading your balances…</p>);
@@ -686,7 +688,8 @@ function ActivityRow({ entry }: { entry: LogEntry }) {
       <span className="tk-chip">{entry.layer === "L1" ? "Solana" : "Rollup"}</span>
       {entry.ms !== undefined ? <span className="tnum text-[var(--t-text-2)]">{entry.ms} ms</span> : null}
       {entry.error ? <span className="text-[var(--t-down)]">{entry.error}</span> : null}
-      {entry.signature ? <a className="tnum ml-auto text-[var(--t-text-2)] underline underline-offset-2 hover:text-[var(--t-text)]" href={explorerTx(entry.signature, entry.layer === "Rollup")} target="_blank" rel="noreferrer">{shortAddress(entry.signature)}</a> : null}
+      {entry.signature ? <a className="tnum ml-auto text-[var(--t-text-2)] underline underline-offset-2 hover:text-[var(--t-text)]" href={explorerTx(entry.signature, entry.layer === "Rollup")} target="_blank" rel="noreferrer"
+        title={entry.layer === "Rollup" ? "Solana Explorer will ask to read from MagicBlock's public devnet rollup RPC (devnet-as.magicblock.app). Choose Connect." : undefined}>{shortAddress(entry.signature)}</a> : null}
     </li>
   );
 }

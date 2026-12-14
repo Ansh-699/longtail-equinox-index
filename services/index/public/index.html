@@ -111,10 +111,11 @@ function card(label, value, notes = []) {
 // The price /v2 trades on. Its age is the keeper's post, so the issuers' age goes beside it.
 function boardCard(board, quoteAge) {
   if (!board) return card("v2 board price", "Unreadable", ["This service could not read the board from the rollup."]);
-  return card("v2 board price", usd(board.price), [
+  // A closed market's last post stays on the board. Past 24 hours it is not shown as a price.
+  return card("v2 board price", board.ageS >= 86400 ? "No current price" : usd(board.price), [
     `<span class="${board.stale ? "warn" : ""}">posted ${age(board.ageS)} ago by the keeper${board.stale ? ", past the 10 s limit" : ""}</span>`,
     quoteAge == null ? "" : `issuer quotes up to ${age(quoteAge)} old`,
-    `mode: ${esc(board.mode)} · <a href="${esc(board.explorer)}" target="_blank" rel="noopener">account ↗</a>`,
+    `mode: ${esc(board.mode)} · <a href="${esc(board.explorer)}" target="_blank" rel="noopener" title="Solana Explorer will ask to read from MagicBlock's public devnet rollup RPC (devnet-as.magicblock.app). Choose Connect.">account ↗</a>`,
   ].filter(Boolean));
 }
 

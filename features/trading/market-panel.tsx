@@ -54,7 +54,7 @@ function MarketPicker({ symbol, onChange }: { symbol: string; onChange: (symbol:
             {marketPair(symbol)}
             <span className="rounded bg-[var(--t-surface-3)] px-1 py-px text-[9.5px] font-semibold tracking-normal text-[var(--t-text-2)]">PERP</span>
           </span>
-          <span className="mt-0.5 text-[11px] text-[var(--t-text-3)]">{current?.name ?? ""} {current?.kind === "pre-ipo" ? "pre-IPO perpetual" : "perpetual"} · settles in USDC</span>
+          <span className="mt-0.5 text-[11px] text-[var(--t-text-3)]">{current?.name ?? ""} {current?.kind === "pre-ipo" ? "pre-IPO perpetual" : "perpetual"} · settles in test USDC</span>
         </span>
         <ChevronDown className={`h-4 w-4 text-[var(--t-text-2)] transition-transform ${open ? "rotate-180" : ""}`} strokeWidth={1.75} />
       </button>

@@ -106,8 +106,11 @@ unit change or a bad print. Its `unit` is flagged in `baskets.json` and on the d
 [The v2 keeper](../keeper-v2/README.md) reads each configured market from
 this API. It skips degraded, stale or overly wide quotes and sends
 `PostPrice` to the MagicBlock rollup. The program limits each price move.
-A checkpoint currently commits the board to Solana devnet. Data rights
-and independent settlement pricing remain open before real-money use.
+A checkpoint currently commits the board to Solana devnet, where the
+transaction stays, and a closed market's last price stays on the board
+until the next post. So the 24-hour expiry above is this service's own:
+the devnet exchange keeps index prices longer. Data rights and independent
+settlement pricing remain open before real-money use.
 
 The API and the dashboard show the price the v2 exchange trades on beside the
 index.
@@ -124,7 +127,10 @@ index.
 - Each response carries `board` with `price`, `confidence`, `publishedAt`,
   `ageS`, `stale`, `sequence`, `mode`, `diffPct` (board over index),
   `account` and an `explorer` link. `mode` is `active`, `reduce-only`,
-  `halted` or `closed`.
+  `halted` or `closed`. The link asks Solana Explorer to read from
+  MagicBlock's public devnet rollup RPC (`devnet-as.magicblock.app`), so
+  the Explorer first asks "Connect to an unknown RPC server?". Choose
+  Connect.
 - `board` is null when the slot holds no price, or when no read has
   succeeded for 10 seconds.
 - `publishedAt` is the time of the keeper's post. The issuer quotes behind
@@ -173,7 +179,7 @@ The multiplier accepts 0.01 through 100. Position impact uses equal USD exposure
 | `GET /v1/index/:symbol` | one company (`SPACEX` or `SPACEX-PERP`), with the same fields, both baskets and every issuer |
 | `GET /v1/index/:symbol?omit=<id>&omit=<id>` | Remove selected feeds from this view. An unknown issuer or conflicting injection returns HTTP 400. |
 | `GET /v1/index/:symbol?inject=<id>:<factor>` | the same, with one token's price multiplied: a replayed bad print. The live index is untouched |
-| `GET /v1/index/:symbol/history` | the last `INDEX_HISTORY` polls: index, spread, asOf, degraded, board price |
+| `GET /v1/index/:symbol/history` | the last `INDEX_HISTORY` polls, none older than 24 hours: index, spread, asOf, degraded, board price |
 | `GET /healthz` | 200 while CoinGecko answered within three polls, else 503 |
 | `GET /`, `GET /index` | Dashboard. Share a replay with `/index?symbol=SPACEX&inject=spacex-bstocks-tokenized-stock:1.45`. Clear restores live prices. |
 

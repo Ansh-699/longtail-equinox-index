@@ -11,19 +11,17 @@ import { useMemo } from "react";
 import * as v2 from "@/clients/equinox-v2/src";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { MarketIcon } from "@/components/ui/market-icon";
-import { DOCS_URL } from "@/components/layout/top-bar";
 import { marketPair } from "@/lib/v3-markets";
 import { BrandMark } from "@/components/ui/brand-mark";
 import { Reveal } from "@/components/reveal";
-import { V2_CONFIG } from "@/features/v2/config";
-import { ASK, BID, bookSide, candlesFromPoints, initialMarginBps, marketStatus, MAX_PRICE_AGE_SECONDS, priceUsd, sharesOf, windowStats, type Level } from "@/features/v2/model";
+import { ARCHITECTURE_URL, COINGECKO_CREDIT, COINGECKO_URL, DOCS_URL, indexDashboardUrl, V2_CONFIG } from "@/features/v2/config";
+import { ASK, BID, bookSide, candlesFromPoints, initialMarginBps, marketStatus, MAX_PRICE_AGE_SECONDS, priceUsd, sharesOf, shownPrice, windowStats, type Level } from "@/features/v2/model";
 import { useIndexHistory, useRollup } from "@/features/v2/use-v2";
 import type { MarketFacts, PerpDemoData } from "./app-preview";
 import { LandingHero } from "./landing-hero";
 import styles from "./landing.module.css";
 
-const REPO_URL = "https://github.com/Ansh-699/Equinox";
-const COINGECKO_URL = "https://www.coingecko.com/en/api";
+const REPO_URL = V2_CONFIG.repoUrl;
 /** The market the terminal opens on. */
 const DEMO = V2_CONFIG.markets.find((m) => m.index === 1) ?? V2_CONFIG.markets[0];
 const CANDLE_SECONDS = 900;
@@ -45,8 +43,9 @@ export function LandingView() {
   const markets = useMemo<MarketFacts[]>(() => V2_CONFIG.markets.map((m) => {
     const slot = data?.slots.get(m.index);
     // Mode and price age as of the read, both from the one price board account.
-    const status = data && slot ? marketStatus(slot.mode, 0, slot, Math.floor(data.fetchedAt / 1000)) : null;
-    return { symbol: m.symbol, name: m.name, price: slot && slot.price > 0n ? priceUsd(slot.price, m.scale) : null, status: status?.label ?? null, open: status?.state === "open" };
+    const readAt = data ? Math.floor(data.fetchedAt / 1000) : 0;
+    const status = data && slot ? marketStatus(slot.mode, 0, slot, readAt) : null;
+    return { symbol: m.symbol, name: m.name, price: shownPrice(slot, m.scale, readAt), status: status?.label ?? null, open: status?.state === "open" };
   }), [data]);
 
   const demo = useMemo<PerpDemoData>(() => {
@@ -112,7 +111,7 @@ export function LandingView() {
               <span><strong>{MAX_PRICE_AGE_SECONDS}s</strong> price freshness rule</span>
               <span>liquidity: <strong>operator test bot</strong></span>
               <span>test tokens only</span>
-              <a href={COINGECKO_URL} target="_blank" rel="noopener noreferrer">Powered by CoinGecko</a>
+              <a href={COINGECKO_URL} target="_blank" rel="noopener noreferrer">{COINGECKO_CREDIT}</a>
             </div>
           </section>
         </Reveal>
@@ -133,13 +132,13 @@ export function LandingView() {
             <div>
               <span className={styles.megaColTitle}>Quick links</span>
               <Link href="/v2">Trade</Link>
-              <Link href="/launch">Launch</Link>
-              <a href={`${V2_CONFIG.indexUrl}/index`} target="_blank" rel="noopener noreferrer">Equinox Index</a>
+              <a href={indexDashboardUrl()} target="_blank" rel="noopener noreferrer">Equinox Index</a>
+              <Link href="/launch">Launchpad (v1, retired)</Link>
             </div>
             <div>
               <span className={styles.megaColTitle}>Protocol</span>
               <a href={`https://explorer.solana.com/address/${v2.PROGRAM_ID}?cluster=devnet`} target="_blank" rel="noopener noreferrer">Program on Explorer</a>
-              <a href={`${REPO_URL}/tree/main/docs/v2`} target="_blank" rel="noopener noreferrer">How v2 works</a>
+              <a href={ARCHITECTURE_URL} target="_blank" rel="noopener noreferrer">How v2 works</a>
             </div>
             <div>
               <span className={styles.megaColTitle}>Resources</span>
@@ -147,7 +146,6 @@ export function LandingView() {
               <a href={COINGECKO_URL} target="_blank" rel="noopener noreferrer">CoinGecko API</a>
               <a href="https://solana.com" target="_blank" rel="noopener noreferrer">Solana</a>
               <a href="https://prestocks.com" target="_blank" rel="noopener noreferrer">PreStocks</a>
-              <a href="https://www.meteora.ag" target="_blank" rel="noopener noreferrer">Meteora</a>
             </div>
           </div>
           <div className={styles.megaRule} />

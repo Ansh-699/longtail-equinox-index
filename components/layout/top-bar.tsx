@@ -8,6 +8,8 @@ import { WalletDrawer } from "@/components/wallet/wallet-drawer";
 import type { AppAuth } from "@/components/app-providers";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { BrandMark } from "@/components/ui/brand-mark";
+import { PROGRAM_ID as V2_PROGRAM_ID } from "@/clients/equinox-v2/src/constants";
+import { DOCS_URL } from "@/features/v2/config";
 import { DEMO_PROGRAM_ID } from "@/lib/demo-config";
 import { useAccountSummary } from "@/features/portfolio/use-account-summary";
 import { formatUsdUnits, Skeleton } from "@/components/ui/primitives";
@@ -31,14 +33,14 @@ function branchFor(auth: AppAuth): AuthDisplayBranch {
 }
 
 const NAV = [
-  // The v2 exchange: one vault, cross margin, rollup-only book (features/v2). v1's terminal is
-  // retired on devnet: it stays at /trade for anyone who has the address, and nothing links to it.
+  // The v2 exchange: one vault, cross margin, rollup-only book (features/v2). v1's terminal and
+  // its launchpad are retired on devnet: they stay at /trade and /launch for anyone who has the
+  // address, and this navigation does not list them.
   { id: "v2", href: "/v2", label: "Trade" },
-  { id: "launch", href: "/launch", label: "Launch" },
   { id: "pre-ipo", href: "/pre-ipo", label: "Pre-IPO" },
 ] as const satisfies readonly { id: ActiveSection; href: string; label: string }[];
-/** Pages of the v1 exchange and of its accounts. They stay reachable and say that v1 is retired. */
-const V1_SECTIONS: readonly ActiveSection[] = ["trade", "pre-ipo", "portfolio", "activity", "settings", "diagnostics"];
+/** Pages of the v1 exchange, its launchpad and its accounts. They stay reachable and say that v1 is retired. */
+const V1_SECTIONS: readonly ActiveSection[] = ["trade", "launch", "pre-ipo", "portfolio", "activity", "settings", "diagnostics"];
 
 /** Account pages live behind the wallet pill (drawer tabs) rather than the
  * main nav; the mobile menu lists them too. */
@@ -49,8 +51,6 @@ const ACCOUNT_NAV = [
 ] as const satisfies readonly { id: ActiveSection; href: string; label: string }[];
 const ACCOUNT_SECTIONS: readonly ActiveSection[] = ["portfolio", "activity", "settings", "diagnostics"];
 
-/** The docs site (docs-site/, its own Worker): architecture and every flow, with diagrams. */
-export const DOCS_URL = "https://equinox-docs.ansht.workers.dev";
 const ICON_LINK = "hidden h-8 w-8 items-center justify-center rounded text-[var(--t-text-2)] transition-colors hover:bg-[var(--t-surface-3)] hover:text-[var(--t-text)] sm:inline-flex";
 
 /** Terminal top bar (SlipStream TerminalNav): identity and sections on the
@@ -114,7 +114,8 @@ export function TopBar({ active, auth, network = "Devnet" }: { active: ActiveSec
         <a href={DOCS_URL} target="_blank" rel="noopener noreferrer" className="mr-1 hidden h-8 items-center gap-1.5 rounded px-2.5 text-[13px] font-medium text-[var(--t-text-2)] transition-colors hover:bg-[var(--t-surface-3)] hover:text-[var(--t-text)] sm:inline-flex">
           <BookOpen className="h-4 w-4" strokeWidth={1.75} />Docs
         </a>
-        <a href={`https://explorer.solana.com/address/${DEMO_PROGRAM_ID}?cluster=devnet`} target="_blank" rel="noopener noreferrer" className={ICON_LINK} aria-label="Program on Solana Explorer" title="Program on Explorer">
+        {/* The program the page in view trades on: v2's on the v2 terminal, v1's on the v1 pages. */}
+        <a href={`https://explorer.solana.com/address/${active === "v2" ? V2_PROGRAM_ID : DEMO_PROGRAM_ID}?cluster=devnet`} target="_blank" rel="noopener noreferrer" className={ICON_LINK} aria-label="Program on Solana Explorer" title="Program on Explorer">
           <Compass className="h-4 w-4" strokeWidth={1.75} />
         </a>
         <a href="https://www.magicblock.gg/" target="_blank" rel="noopener noreferrer" className={ICON_LINK} aria-label="MagicBlock" title="MagicBlock">
@@ -179,8 +180,10 @@ export function TopBar({ active, auth, network = "Devnet" }: { active: ActiveSec
     </header>
     {V1_SECTIONS.includes(active) ? (
       <p data-testid="v1-retired" className="shrink-0 border-b border-[var(--t-warn)]/40 bg-[var(--t-warn)]/10 px-4 py-1.5 text-[12px] leading-snug text-[var(--t-warn)] sm:px-5">
-        Equinox v1 is retired on devnet. This page is kept for reference and may show no quotes, stale prices or an empty book.{" "}
-        <Link href="/v2" className="font-medium underline underline-offset-2">Trade on v2</Link>
+        {network === "Mainnet"
+          ? "This is the mainnet page of the v1 launchpad, built before December 2026. It is not part of the Equinox Index entry, and anything signed here spends real SOL and USDC."
+          : "Equinox v1 is retired on devnet. This page is kept for reference and may show no quotes, stale prices or an empty book."}{" "}
+        <Link href="/v2" className="font-medium underline underline-offset-2">{network === "Mainnet" ? "Trade on v2, on devnet" : "Trade on v2"}</Link>
       </p>
     ) : null}
     </>
