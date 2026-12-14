@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { computeBasket, computeCompany, type Quotes } from "../src/index.ts";
+import { computeBasket, computeCompany, type Company, type Quotes } from "../src/index.ts";
 
 const baskets = JSON.parse(readFileSync(new URL("../baskets.json", import.meta.url), "utf8"));
 // Invented prices and volumes in the shape of /simple/price.
@@ -82,16 +82,66 @@ test("one issuer cannot carry the index past its weight cap", () => {
   assert.equal(uncapped.price, 100.8);
 });
 
-test("chain confidence is the spread, clamped to 0.9% of the price", () => {
-  // The sample wrappers span $650 to $935: the true spread is far above the program's 1% limit.
-  const openai = computeBasket(baskets.OPENAI.baskets.locked, sample, now);
+test("confidence is the furthest issuer from the index, never capped", () => {
+  // The sample wrappers span $650 to $935 around an index of $720: $215 away, far above the program's 1% limit.
+  const openai = computeCompany(baskets.OPENAI, sample, now);
   assert.equal(openai.degraded, false);
-  assert.ok(openai.spread > openai.price! * 0.1);
-  assert.ok(Math.abs(openai.confidence - openai.price! * 0.009) < 1e-9);
-  assert.ok(openai.confidence < openai.price! / 100);
-  // A tight basket posts its own spread.
-  const spacex = computeBasket(baskets.SPACEX.baskets.listed, sample, now);
-  assert.equal(spacex.confidence, spacex.spread);
+  assert.equal(openai.price, 720);
+  assert.equal(openai.confidence, 215);
+  assert.ok(openai.confidence > openai.spread); // half the range is 142.5
+  assert.ok(Math.abs(openai.confidencePct! - 29.861) < 1e-3);
+  assert.equal(openai.confidenceBasis, "max deviation");
+  assert.equal(openai.sources, 5);
+  assert.equal(openai.tradable, false);
+  assert.equal(openai.pauseReason, "Issuers disagree by 29.9% (limit 1.0%)");
+  // A tight basket: $150.00 against issuers from $149.86 to $150.12.
+  const spacex = computeCompany(baskets.SPACEX, sample, now);
+  assert.ok(Math.abs(spacex.confidence - 0.14) < 1e-9, `${spacex.confidence}`);
+  assert.equal(spacex.sources, 6);
+  assert.equal(spacex.tradable, true);
+  assert.equal(spacex.pauseReason, null);
+});
+
+test("with two issuers the index can sit on one of them, a full range from the other", () => {
+  const basket = { label: "t", weightCap: 1, quorum: 1, maxAgeS: 60, issuers: ["a", "b"].map((id) => ({ id, issuer: id, unit: 1 })) };
+  const quote = (usd: number, vol: number) => ({ usd, usd_24h_vol: vol, last_updated_at: now });
+  const index = computeBasket(basket, { a: quote(100, 9), b: quote(102, 1) }, now);
+  assert.equal(index.price, 100);
+  assert.equal(index.spread, 1);
+  assert.equal(index.confidence, 2);
+  assert.equal(index.confidenceBasis, "max deviation");
+  // Two issuers that agree measure a confidence of zero; that is not the single-source case.
+  assert.equal(computeBasket(basket, { a: quote(100, 9), b: quote(100, 1) }, now).confidence, 0);
+});
+
+test("one issuer is a 0.5% policy haircut, and the 1% limit is inclusive", () => {
+  const anthropic = computeCompany(baskets.ANTHROPIC, sample, now);
+  assert.equal(anthropic.sources, 1);
+  assert.equal(anthropic.confidenceBasis, "single-source floor");
+  assert.ok(Math.abs(anthropic.confidence - 0.35) < 1e-12, `${anthropic.confidence}`);
+  assert.equal(anthropic.confidencePct, 0.5);
+  assert.equal(anthropic.tradable, true);
+  const pair: Company = { symbol: "T-PERP", name: "T", index: "listed", baskets: { listed: {
+    label: "t", weightCap: 1, quorum: 2, maxAgeS: 60, issuers: ["a", "b"].map((id) => ({ id, issuer: id, unit: 1 })) } } };
+  const quotes = (other: number) => ({ a: { usd: 100, usd_24h_vol: 9, last_updated_at: now }, b: { usd: other, usd_24h_vol: 1, last_updated_at: now } });
+  assert.equal(computeCompany(pair, quotes(101), now).tradable, true);
+  const over = computeCompany(pair, quotes(101.04), now);
+  assert.equal(over.tradable, false);
+  assert.equal(over.pauseReason, "Issuers disagree by 1.04% (limit 1.0%)");
+});
+
+test("a degraded index is not tradable and says why", () => {
+  const thin = copy();
+  for (const id of ["spacex-xstocks", "spacex-bstocks-tokenized-stock", "spacex-ondo-tokenized-stock"]) delete thin[id];
+  const short = computeCompany(baskets.SPACEX, thin, now);
+  assert.equal(short.tradable, false);
+  assert.equal(short.pauseReason, "Index degraded (quorum: 3 of 4 issuers)");
+  const none = computeCompany(baskets.SPACEX, {}, now);
+  assert.equal(none.confidence, 0);
+  assert.equal(none.confidencePct, null);
+  assert.equal(none.sources, 0);
+  assert.equal(none.tradable, false);
+  assert.equal(none.pauseReason, "Index degraded (quorum: 0 of 4 issuers)");
 });
 
 test("a company reports the listed against locked discount", () => {

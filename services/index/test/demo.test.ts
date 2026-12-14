@@ -15,8 +15,14 @@ test("offline replay uses a fixed sample clock and never serves the reporter end
     const url = base + "/sample/v1/index/SPACEX";
     const original = await (await fetch(url)).json();
     assert.equal(original.ageS, 30);
-    assert.equal(original.onchain, null);
+    assert.equal(original.board, null); // invented prices have no board to compare with
     assert.equal(original.degraded, false);
+    assert.deepEqual([original.confidenceBasis, original.sources, original.tradable, original.pauseReason], ["max deviation", 6, true, null]);
+    const openai = await (await fetch(base + "/sample/v1/index/OPENAI")).json();
+    assert.deepEqual([openai.tradable, openai.pauseReason], [false, "Issuers disagree by 29.9% (limit 1.0%)"]);
+    // The replay uses the same rule: without Gate the furthest issuer is Tessera, $170 from $720.
+    const fewer = await (await fetch(base + "/sample/v1/index/OPENAI?omit=openai-gate-pre-ipo")).json();
+    assert.equal(fewer.pauseReason, "Issuers disagree by 23.6% (limit 1.0%)");
     const replay = await (await fetch(url + "?inject=spacex-bstocks-tokenized-stock:1.45")).json();
     assert.match(replay.baskets.listed.issuers[1].reason, /outlier/);
     assert.deepEqual(replay.baseline, { price: original.price, degraded: false });

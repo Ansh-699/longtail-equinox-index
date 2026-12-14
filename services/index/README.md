@@ -33,10 +33,35 @@ shares), each with a weight cap, a quorum and a maximum source age.
 5. Fewer issuers than `quorum` marks the index **degraded**.
 
 Each result carries `price`, `spread` (half the range of the issuers used),
-`confidence` (the spread clamped to 0.9% of the price, because the Equinox
-program refuses a confidence above 1%), `asOf` (the oldest issuer used),
-`degraded`, its reasons, and every issuer with its weight or the reason it was
+`confidence`, `asOf` (the oldest issuer used), `degraded`, its reasons, and
+every issuer with its weight, the age of its quote, or the reason it was
 dropped.
+
+### Confidence
+
+`confidence` is the largest absolute distance between the index and any issuer
+price it used, after the stale filter, the outlier filter and the weights
+above. It is in the unit of the price and nothing caps it. Half the range
+would understate it: with two issuers the weighted median can sit on one of
+them, a full range away from the other.
+
+With fewer than two issuers there is nothing to measure, so `confidence` is
+0.5% of the price. That figure is a policy haircut, and `confidenceBasis` says
+which case applies: `"max deviation"` or `"single-source floor"`. `sources` is
+the number of issuers used and `confidencePct` is the confidence as a
+percentage of the price.
+
+The v2 program refuses a price whose confidence is above 1% of it
+(`programs/equinox-v2/src/oracle.rs`). `tradable` is true when the index is
+not degraded and its confidence is at most 1% of the price. Otherwise
+`pauseReason` gives the cause in a sentence, such as
+`Issuers disagree by 12.4% (limit 1.0%)` or
+`Index degraded (quorum: 3 of 4 issuers)`. Earlier versions clamped the
+figure to 0.9% of the price, so the program's check could never trip.
+
+For a scheduled conversion the confidence of the blend is the weighted sum of
+the two baskets' confidences, with the same weights as the price. It is a
+single-source floor only when every basket that counts is one.
 
 Anthropic's PreStocks token is a claim on locked shares that converts 1:1 when
 the lockup ends, about 27 May 2027. The Anthropic index tracks the locked
@@ -46,7 +71,8 @@ dashboard shows the discount.
 
 OpenAI has five pre-IPO wrappers. Their spread reflects
 real disagreement about different claims, so the index publishes it instead of
-averaging it away.
+averaging it away. While they are more than 1% from the index, OpenAI is
+reported as not tradable.
 
 An unusually high past price for Anthropic PreStocks could reflect a
 unit change or a bad print. Its `unit` is flagged in `baskets.json` and on the dashboard.
@@ -83,24 +109,31 @@ this API. It skips degraded, stale or overly wide quotes and sends
 A checkpoint currently commits the board to Solana devnet. Data rights
 and independent settlement pricing remain open before real-money use.
 
-The dashboard also shows legacy v1 snapshots for comparison.
+The API and the dashboard show the price the v2 exchange trades on beside the
+index.
 
-- Each v1 market has a 128-byte oracle snapshot on Solana
-  (`programs/equinox/src/oracle_snapshot.rs`) that every order and risk check
-  reads.
-- The v1 market maker's reporter (`services/market-maker/src/reporter.rs`, source
-  `index`) reads this service and posts the price with `ReportPriceV3`
-  (opcode 67). The program caps each move at 0.5% plus 0.1% a second (10% at
-  most) and refuses prices older than 10 s or with a confidence above 1%.
-- The reporter stops posting when the index is degraded or its `asOf` is too
-  old. It never re-stamps stale data as fresh, so the market goes quiet
-  instead of trading on a dead source, and the health check alerts.
-- `src/onchain.ts` reads each market's snapshot over Solana RPC
-  (`getAccountInfo`). The API and dashboard only show a v1 price when its
-  publication time falls within the 10 seconds before the observation.
-  The chart checks each point at its own timestamp and omits legacy
-  comparisons from older reporters that lack `onchainPublishedAt`. The
-  CoinGecko index and its history remain available independently.
+- `v2.json` names the rollup RPC, the price board account, the price scale
+  and each market's slot on the board.
+- `src/board.ts` reads the board with one `getAccountInfo` and decodes it by
+  offset: a 16-byte header, then 56-byte slots with the price at 0, the
+  confidence at 8, the publish time at 16, the sequence at 24 and the mode at
+  38. The test checks these against `clients/equinox-v2/fixtures/v2.json`.
+- The server reads the board every 2 seconds in its own loop. The Worker
+  reads it per request and keeps each read for 2 seconds. The browser never
+  calls the rollup.
+- Each response carries `board` with `price`, `confidence`, `publishedAt`,
+  `ageS`, `stale`, `sequence`, `mode`, `diffPct` (board over index),
+  `account` and an `explorer` link. `mode` is `active`, `reduce-only`,
+  `halted` or `closed`.
+- `board` is null when the slot holds no price, or when no read has
+  succeeded for 10 seconds.
+- `publishedAt` is the time of the keeper's post. The issuer quotes behind
+  the index are older, and `ageS` on the company and on each issuer gives
+  their age.
+- `stale` is true once the post is more than 10 seconds old, the program's
+  maximum price age. The program opens no position on a stale price.
+- History points keep the board price of their moment, and null where it was
+  unread or stale.
 
 ## Try a replay offline
 
@@ -136,11 +169,11 @@ The multiplier accepts 0.01 through 100. Position impact uses equal USD exposure
 
 | Route | Returns |
 |---|---|
-| `GET /v1/index` | every company: price, spread, confidence, asOf, ageS, degraded, on-chain price |
-| `GET /v1/index/:symbol` | one company (`SPACEX` or `SPACEX-PERP`), with both baskets and every issuer |
+| `GET /v1/index` | every company: price, spread, confidence, confidencePct, confidenceBasis, sources, tradable, pauseReason, asOf, ageS, degraded, board |
+| `GET /v1/index/:symbol` | one company (`SPACEX` or `SPACEX-PERP`), with the same fields, both baskets and every issuer |
 | `GET /v1/index/:symbol?omit=<id>&omit=<id>` | Remove selected feeds from this view. An unknown issuer or conflicting injection returns HTTP 400. |
 | `GET /v1/index/:symbol?inject=<id>:<factor>` | the same, with one token's price multiplied: a replayed bad print. The live index is untouched |
-| `GET /v1/index/:symbol/history` | the last `INDEX_HISTORY` polls: index, spread, asOf, degraded, on-chain price |
+| `GET /v1/index/:symbol/history` | the last `INDEX_HISTORY` polls: index, spread, asOf, degraded, board price |
 | `GET /healthz` | 200 while CoinGecko answered within three polls, else 503 |
 | `GET /`, `GET /index` | Dashboard. Share a replay with `/index?symbol=SPACEX&inject=spacex-bstocks-tokenized-stock:1.45`. Clear restores live prices. |
 
@@ -148,7 +181,7 @@ Data by [CoinGecko API](https://www.coingecko.com/en/api).
 
 ## Cloudflare dashboard
 
-[Equinox Index](https://equinox.ansht.in) reads the four markets from the existing reporter at `api.ansht.in`. The Worker evaluates exclusions and bad prints with the same index code. It rejects snapshots after three minutes, drops history at the 24-hour boundary and sends no user parameters to the reporter. Run `node scripts/e2e/index-live.mts` from the repository root to check replay, an interrupted poll and recovery in Chrome. [Sample replay](https://equinox.ansht.in/sample/?symbol=SPACEX&inject=spacex-bstocks-tokenized-stock:1.45) uses invented data and a fixed clock. The terminal link opens the existing Solana devnet app.
+[Equinox Index](https://equinox.ansht.in) reads the four markets from the existing reporter at `api.ansht.in`. The Worker evaluates exclusions, bad prints and confidence with the same index code, and reads the v2 board itself. On the summary route it passes the reporter's rows through and adds the board. It rejects snapshots after three minutes, drops history at the 24-hour boundary and sends no user parameters to the reporter. Run `node scripts/e2e/index-live.mts` from the repository root to check replay, an interrupted poll and recovery in Chrome. [Sample replay](https://equinox.ansht.in/sample/?symbol=SPACEX&inject=spacex-bstocks-tokenized-stock:1.45) uses invented data and a fixed clock. The terminal link opens the existing Solana devnet app.
 
 Run from `services/index` with Node 24 and the repository dependencies installed. The scoped config targets only `longtail-equinox`. It has no secrets or signing credentials.
 

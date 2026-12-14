@@ -58,7 +58,8 @@
   <p><strong>One price per company.</strong> Equinox compares quotes from issuers that tokenize the same stock. Each orbiting moon represents one included quote across the company's baskets.</p>
   <p><strong>Check the quotes.</strong> Stale prices and outliers receive zero weight. Each basket needs a minimum number of valid quotes to meet quorum.</p>
   <p><strong>Combine the prices.</strong> Each basket uses a median weighted by trading volume. A cap limits how much one issuer can influence it. Locked and listed shares are priced separately.</p>
-  <p><strong>Compare with v1.</strong> The legacy oracle is a separate reference. We only show snapshots published within 10 seconds of each observation and leave gaps when the publication time is missing.</p>
+  <p><strong>Read the confidence.</strong> Confidence is the distance from the index to the furthest issuer it used, as a share of the price. Nothing caps it. With one issuer there is nothing to compare, so the figure is a fixed 0.5% haircut. The /v2 exchange refuses a price whose confidence is above 1%, and this page says so when that happens.</p>
+  <p><strong>Compare with the v2 board.</strong> The /v2 exchange trades on a price board in a MagicBlock rollup, which a keeper fills from this index. The card shows that price, read by this service from the rollup. Its age is the time since the keeper last posted, and the exchange opens no position on a post older than 10 seconds. The issuer quotes behind the index are older than that, so their age is shown beside it. The chart leaves a gap where the board was unread or stale.</p>
   <p><strong>Test a disruption.</strong> Multiply one price or exclude an issuer to see how the index responds. The replay leaves reported prices and history unchanged.</p>
   <p><strong>Compare the impact.</strong> Each outage removes just one active source from the original market. We repeat the full calculation, including outlier rejection and quorum. The position test compares equal dollar exposures at the original and replay prices, before fees or funding.</p>
 </dialog>
@@ -103,8 +104,18 @@ function choose(symbol, inject, missing = []) {
   refresh();
 }
 
-function card(label, value) {
-  return `<div><div class="label">${label}</div><div class="value">${value}</div></div>`;
+function card(label, value, notes = []) {
+  return `<div><div class="label">${label}</div><div class="value">${value}</div>${notes.map(n => `<small>${n}</small>`).join("")}</div>`;
+}
+
+// The price /v2 trades on. Its age is the keeper's post, so the issuers' age goes beside it.
+function boardCard(board, quoteAge) {
+  if (!board) return card("v2 board price", "Unreadable", ["This service could not read the board from the rollup."]);
+  return card("v2 board price", usd(board.price), [
+    `<span class="${board.stale ? "warn" : ""}">posted ${age(board.ageS)} ago by the keeper${board.stale ? ", past the 10 s limit" : ""}</span>`,
+    quoteAge == null ? "" : `issuer quotes up to ${age(quoteAge)} old`,
+    `mode: ${esc(board.mode)} · <a href="${esc(board.explorer)}" target="_blank" rel="noopener">account ↗</a>`,
+  ].filter(Boolean));
 }
 
 function stressTest(one, change, changed) {
@@ -154,7 +165,7 @@ function plot(points, cursorTime) {
     chart.innerHTML = '<p class="dim">Waiting for at least two valid observations in this window.</p>';
     return;
   }
-  const values = rows.flatMap(p => [p.price,p.onchain].filter(v => v != null));
+  const values = rows.flatMap(p => [p.price,p.board].filter(v => v != null));
   const low = Math.min(...values), high = Math.max(...values);
   const pad = Math.max((high-low)*0.08, high * 0.0001);
   const lo = low-pad, hi = high+pad;
@@ -166,7 +177,7 @@ function plot(points, cursorTime) {
   const first = prices[0], last = prices.at(-1);
   const change = 100 * (last.price / first.price - 1);
   chart.replaceChildren($(`
-    <div class="row caption"><div class="row"><span class="key">${sample ? "Sample" : "Index"} price</span>${rows.some(p=>p.onchain!=null)?'<span class="key legacy">Legacy oracle</span>':""}</div>
+    <div class="row caption"><div class="row"><span class="key">${sample ? "Sample" : "Index"} price</span>${rows.some(p=>p.board!=null)?'<span class="key board">Board</span>':""}</div>
       <span class="${change >= 0 ? "ok" : "bad"}">${pct(change)}</span></div>
     <div class="chart" id="timeline" tabindex="0" role="slider" aria-label="Inspect price history" aria-valuemin="0" aria-valuemax="${prices.length-1}">
       ${[0,25,50,75,100].map(n => `<span class="axis" style="top:${n}%">${usd(hi-(hi-lo)*n/100)}</span>`).join("")}
@@ -175,7 +186,7 @@ function plot(points, cursorTime) {
         <defs><linearGradient id="tint" x1="0" y1="0" x2="0" y2="1"><stop stop-color="var(--accent)" stop-opacity=".34"/><stop offset="1" stop-color="var(--accent)" stop-opacity=".006"/></linearGradient></defs>
         ${rows.length===prices.length?`<path class="trace" d="${path("price")}L1000 200H0Z" fill="url(#tint)"/>`:""}
         <path class="trace" d="${path("price")}" fill="none" stroke="var(--accent)" stroke-linejoin="round" stroke-width="2" vector-effect="non-scaling-stroke"/>
-        <path d="${path("onchain")}" fill="none" stroke="var(--dim)" stroke-width="1.5" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>
+        <path d="${path("board")}" fill="none" stroke="var(--dim)" stroke-width="1.5" stroke-dasharray="4 3" vector-effect="non-scaling-stroke"/>
       </svg>
       <div id="cursor"></div>
     </div>
@@ -186,7 +197,7 @@ function plot(points, cursorTime) {
   function inspect(i) {
     index = Math.max(0,Math.min(i,prices.length-1));
     const p = prices[index];
-    const label = time(p.t) + " UTC · " + usd(p.price) + (p.onchain == null ? "" : " · Oracle " + usd(p.onchain)) + (p.degraded ? " · degraded" : "");
+    const label = time(p.t) + " UTC · " + usd(p.price) + (p.board == null ? "" : " · Board " + usd(p.board)) + (p.degraded ? " · degraded" : "");
     area.dataset.time=p.t;
     area.setAttribute("aria-valuenow", index);
     area.setAttribute("aria-valuetext", label);
@@ -261,7 +272,8 @@ async function render(id) {
   const focusIssuer = document.activeElement?.dataset.issuer;
   const issuer = keep ? draft.value : replay?.split(":")[0] ?? issuers[1]?.id;
   const factor = keep ? main.querySelector("#inject-factor").value : replay?.split(":")[1] ?? "1.45";
-  const chain = one.onchain;
+  const single = one.sources === 1 && one.confidenceBasis === "single-source floor";
+  const basis = single ? "policy haircut for one issuer" : "furthest issuer from the index";
   const change = live?.price && one.price ? 100*(one.price/live.price - 1) : null;
   const valid=issuers.filter(i=>i.used).length;
   const first=past.points.find(p=>p.price!=null);
@@ -298,6 +310,8 @@ async function render(id) {
   main.classList.toggle("change",switched);
   main.replaceChildren($(`
     ${one.lastError ? '<p role="alert" class="warn">The last update failed. Check the age of each source.</p>' : ""}
+    ${one.tradable ? "" : `<p class="banner warn">${sample || active ? "With these quotes /v2 would not trade" : "Not tradable on /v2 now"}: ${esc(one.pauseReason)}</p>`}
+    ${single ? '<p class="banner">One issuer only: 0.5% is a policy haircut, not a measurement</p>' : ""}
     <div class="grid">
       <section class="panel">
         <div class="row"><h2>Price history</h2>
@@ -305,9 +319,9 @@ async function render(id) {
         <div id="plot"></div>
         <div class="cards">
           ${card("Spread", "±"+usd(one.spread))}
-          ${card("Chain confidence", "±"+usd(one.confidence))}
+          ${card("Confidence", one.confidencePct == null ? "–" : "±"+pct(one.confidencePct,false), one.confidencePct == null ? [] : [basis+", ±"+usd(one.confidence)])}
           ${card("Oldest quote", age(one.ageS))}
-          ${sample ? "" : card("Legacy oracle", chain ? usd(chain.price) : "No fresh quote")}
+          ${sample ? "" : boardCard(one.board, active ? null : one.ageS)}
           ${one.lockedDiscountPct == null ? "" : card("Locked vs listed",pct(one.lockedDiscountPct))}
         </div>${credit}
       </section>

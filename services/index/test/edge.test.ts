@@ -29,29 +29,44 @@ test("isolated replay and read-only live pricing share the same rules", async ()
   assert.equal((await edge.fetch(new Request(url(path), {method:"POST"}), {ASSETS:{fetch}})).status, 405);
 });
 
-test("the legacy comparison requires a fresh publication at each observation", async () => {
+test("the Worker reads the board itself and never passes on the retired v1 oracle", async () => {
   const path = "/v1/index/SPACEX";
-  const live = await (await readIndex(url("/sample" + path), 0, async () => assert.fail())).json();
+  const live = await (await readIndex(url("/sample" + path), 0, async () => assert.fail(), async () => assert.fail())).json();
+  assert.equal(live.board, null); // invented prices have no board
   const now = live.fetchedAt;
-  const stale = { price: 123, publishedAt: now - 11 };
-  const current = { price: 124, publishedAt: now - 10 };
-  const summary = await readIndex(url("/v1/index"), now, async () => Response.json({
-    fetchedAt: now, companies: [{onchain: stale}, {onchain: current}],
-  }));
-  assert.deepEqual((await summary.json()).companies, [{onchain: null}, {onchain: current}]);
-  for (const onchain of [stale, current]) {
-    const response = await readIndex(url(path), now, async () => Response.json({...live, onchain}));
-    const body = await response.json();
-    assert.equal(body.price, live.price);
-    assert.equal(body.onchain?.price, onchain === current ? current.price : undefined);
-  }
+  const slot = (price: number, publishedAt: number) => ({ price, confidence: 0.14, publishedAt, sequence: 9, mode: 1 });
+  const slots = [slot(720, now - 2), slot(0, 0), slot(150.3, now - 11), slot(300, now - 10)];
+  let reads = 0;
+  const board = async () => { reads++; return slots; };
+  // An older reporter still sends `onchain` and none of the new fields.
+  const legacy = { price: 124, publishedAt: now - 1 };
+
+  const summary = await (await readIndex(url("/v1/index"), now, async () => Response.json({
+    fetchedAt: now, companies: [{ symbol: "SPACEX-PERP", price: 150, onchain: legacy }, { symbol: "ANTHROPIC-PERP", price: 70, onchain: legacy }, { symbol: "TSLA-PERP", price: 300 }],
+  }), board)).json();
+  assert.deepEqual(summary.companies.map((c: { board: { price: number; stale: boolean } | null }) => c.board && [c.board.price, c.board.stale]), [[150.3, true], null, [300, false]]);
+  assert.ok(summary.companies.every((c: object) => !("onchain" in c)));
+
+  const body = await (await readIndex(url(path), now, async () => Response.json({ ...live, onchain: legacy }), board)).json();
+  assert.equal(body.price, live.price);
+  assert.ok(!("onchain" in body));
+  assert.deepEqual([body.board.price, body.board.ageS, body.board.stale, body.board.mode, body.board.sequence], [150.3, 11, true, "reduce-only", 9]);
+  assert.ok(Math.abs(body.board.diffPct - 0.2) < 1e-9);
+  // The Worker applies its own confidence rule to the reporter's quotes, whatever the reporter said.
+  const capped = await (await readIndex(url("/sample/v1/index/OPENAI"), 0, async () => assert.fail())).json();
+  const openai = await (await readIndex(url("/v1/index/OPENAI"), now, async () => Response.json({ ...capped, confidence: 6.48, tradable: true, pauseReason: null }), board)).json();
+  assert.deepEqual([openai.confidence, openai.tradable, openai.pauseReason, openai.board.stale], [215, false, "Issuers disagree by 29.9% (limit 1.0%)", false]);
+  assert.equal(reads, 3);
+
+  // An unreadable board is null; the index is still served.
+  const dark = await (await readIndex(url(path), now, async () => Response.json(live), async () => null)).json();
+  assert.deepEqual([dark.price, dark.board], [live.price, null]);
+
   const t = now - 600;
   const history = await readIndex(url(path + "/history"), now, async () => Response.json({
-    points: [undefined, t - 11, t - 10, t + 1].map(onchainPublishedAt => ({ t, price: 155, onchain: 124, onchainPublishedAt })),
-  }));
-  const {points} = await history.json();
-  assert.deepEqual(points.map((p: {onchain: number | null}) => p.onchain), [null, null, 124, null]);
-  assert.ok(points.every((p: {price: number}) => p.price === 155));
+    points: [{ t, price: 155, board: 155.1 }, { t, price: 155, board: null }, { t, price: 155, onchain: 124, onchainPublishedAt: t - 1 }],
+  }), async () => assert.fail());
+  assert.deepEqual((await history.json()).points, [{ t, price: 155, board: 155.1 }, { t, price: 155, board: null }, { t, price: 155 }]);
 });
 
 test("live and sample dashboards resolve the same public assets only", async () => {

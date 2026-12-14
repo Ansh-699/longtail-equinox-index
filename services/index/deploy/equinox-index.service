@@ -1,5 +1,5 @@
 # /etc/systemd/system/equinox-index.service
-# Install: copy the repo to /opt/equinox (services/index and config/ are read),
+# Install: copy the repo to /opt/equinox (only services/index is read),
 # put the variables from services/index/.env.example in /etc/stockstream/index.env,
 # then: systemctl daemon-reload && systemctl enable --now equinox-index
 [Unit]

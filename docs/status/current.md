@@ -118,7 +118,6 @@ received 0.3 SOL roughly every 5.5 hours at the 1800 s cadence.
 | Script tests | `node --test scripts/*.test.mjs` |
 | Live end-to-end (production) | `npx tsx scripts/e2e/{onboarding,deposit,far-order,close-position,preipo,basket}.mts`, `SITE=…/launch npx tsx scripts/e2e/launch.mts` |
 | Index service tests | `cd services/index && node --test "test/*.test.ts"` |
-| Index against on-chain prices (live, read only; `TRADE=1` adds a SPACEX-PERP order) | `node scripts/e2e/index-market.mts` |
 | /v2 with a new wallet: faucet, account, deposit, trade, one-click, withdraw (`FUND=script` skips the faucet) | `SITE=https://equinox.ansht.workers.dev/v2 node scripts/e2e/v2.mts` |
 | Health check (read only) | `node scripts/health-check.mjs` |
 | Deployed program matches the build | `node scripts/verify-deployment.mjs` |

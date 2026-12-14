@@ -87,10 +87,14 @@ section.panel,.lab,.basket,dialog { background:var(--panel); border:1px solid va
 .caption {font-size:12px}
 .key { gap:8px; font-size:12px; color:var(--dim) }
 .key:before {content:"";width:20px;height:2px;background:var(--accent)}
-.key.legacy:before { background:repeating-linear-gradient(90deg,var(--dim) 0 4px, transparent 4px 7px) }
+.key.board:before { background:repeating-linear-gradient(90deg,var(--dim) 0 4px, transparent 4px 7px) }
 .cards { margin-top:20px; padding-top:18px; border-top:1px solid var(--edge);display:flex; flex-wrap:wrap; gap:16px; justify-content:space-between }
 .label {font-size:12px}
 .value {font-size:16px;font-weight:600;margin-top:4px}
+.cards small { display:block; font-size:12px; margin-top:3px }
+.cards small a { text-decoration:underline; text-underline-offset:3px }
+.cards small a:hover { color:white }
+.banner { margin-bottom:14px; padding:12px 16px; border:1px solid var(--edge); border-radius:14px; background:var(--panel); font-size:14px }
 .lab {display:grid; align-content:start; gap:18px; scroll-margin-top:12px}
 .lab p, .notes {color:#adb6cf; font-size:14px;line-height:1.66}
 .lab .form { display:grid; grid-template-columns:minmax(0,1fr) minmax(92px,34%); gap:12px }

@@ -1,5 +1,6 @@
 // Equinox Index service: polls CoinGecko, serves the index per company, its
-// history and a dashboard. Zero runtime dependencies (Node 24, type stripping).
+// history and a dashboard, with the v2 price board's price beside it (read
+// from the rollup every 2 s). Zero runtime dependencies (Node 24, type stripping).
 //
 //   GET /v1/index                     every company, summary
 //   GET /v1/index/:symbol             one company (SPACEX or SPACEX-PERP); ?inject=<coingecko-id>:<factor> replays a bad print
@@ -10,40 +11,37 @@
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { DEFAULT_POLL_S, fetchPrices, planFromEnv } from "./coingecko.ts";
+import { boardView, readBoard, type BoardConfig, type BoardRead } from "./board.ts";
 import { computeCompany, type Company, type Quotes } from "./index.ts";
-import { readSnapshot, type Snapshot } from "./onchain.ts";
 
 const MAX_HISTORY_AGE_S = 86_400;
+const BOARD_POLL_MS = 2_000;
 export const ATTRIBUTION = { text: "Powered by CoinGecko", credit: "Data by CoinGecko API", url: "https://www.coingecko.com/en/api" };
 
 export type State = {
   companies: Record<string, Company>;
-  /** Symbol (e.g. SPACEX-PERP) to its oracle snapshot address. */
-  snapshots: Record<string, string>;
   quotes: Quotes;
   fetchedAt: number | null;
   lastError: string | null;
-  onchain: Record<string, Snapshot | null>;
+  /** Where the v2 price board is (v2.json); null where there is none to read, as in the sample. */
+  v2: BoardConfig | null;
+  /** The last successful read of it. */
+  board: BoardRead | null;
   history: Record<string, HistoryPoint[]>;
   historySize: number;
   pollS: number;
 };
-export type HistoryPoint = { t: number; price: number | null; spread: number; asOf: number | null; degraded: boolean; onchain: number | null; onchainPublishedAt?: number };
+/** `board` is the v2 board price at `t`, null when it was unread or stale. */
+export type HistoryPoint = { t: number; price: number | null; spread: number; asOf: number | null; degraded: boolean; board: number | null };
 
 const nowS = () => Math.floor(Date.now() / 1000);
-
-// Match the v1 program's V3_MAX_ORACLE_AGE_SECONDS at the time of observation.
-export function freshLegacy(price: number | null, publishedAt: number | undefined, observedAt: number) {
-  return price != null && Number.isFinite(price) && price > 0 && publishedAt != null &&
-    Number.isSafeInteger(publishedAt) && publishedAt <= observedAt && observedAt - publishedAt <= 10;
-}
 
 export function findCompany(state: State, symbol: string): [string, Company] | undefined {
   const wanted = symbol.toUpperCase();
   return Object.entries(state.companies).find(([key, company]) => key === wanted || company.symbol === wanted);
 }
 
-/** The index as of `now`, with the chain's price beside it. `inject` multiplies one token's price (replay only). */
+/** The index as of `now`, with the v2 board's price beside it. `inject` multiplies one token's price (replay only). */
 export function view(state: State, key: string, now: number, inject?: { id: string; factor: number }, omitted: string[] = []) {
   const company = state.companies[key];
   let quotes = state.quotes;
@@ -53,14 +51,11 @@ export function view(state: State, key: string, now: number, inject?: { id: stri
     for (const id of omitted) delete quotes[id];
   }
   const index = computeCompany(company, quotes, now);
-  const snap = state.onchain[company.symbol];
   return {
     ...index,
     key,
     ageS: index.asOf == null ? null : now - index.asOf,
-    onchain: snap && freshLegacy(snap.price, snap.publishedAt, now)
-      ? { price: snap.price, confidence: snap.confidence, publishedAt: snap.publishedAt, ageS: now - snap.publishedAt, diffPct: index.price ? (snap.price / index.price - 1) * 100 : null }
-      : null,
+    board: boardView(state.v2, state.board, company.symbol, index.price, now),
     injected: inject ?? null,
     omitted,
     rules: Object.fromEntries(Object.entries(company.baskets).map(([name, { quorum, maxAgeS, weightCap }]) =>
@@ -136,8 +131,8 @@ export function indexResponse(state: State, url: URL, now: number) {
   if (url.pathname === "/v1/index") {
     return send(200, {
       companies: Object.keys(state.companies).map((key) => {
-        const { symbol, name, price, spread, spreadPct, confidence, asOf, ageS, degraded, reasons, onchain, lockedDiscountPct } = view(state, key, now);
-        return { key, symbol, name, price, spread, spreadPct, confidence, asOf, ageS, degraded, reasons, onchain, lockedDiscountPct };
+        const { symbol, name, price, spread, spreadPct, confidence, confidencePct, confidenceBasis, sources, tradable, pauseReason, asOf, ageS, degraded, reasons, board, lockedDiscountPct } = view(state, key, now);
+        return { key, symbol, name, price, spread, spreadPct, confidence, confidencePct, confidenceBasis, sources, tradable, pauseReason, asOf, ageS, degraded, reasons, board, lockedDiscountPct };
       }),
       fetchedAt: state.fetchedAt, lastError: state.lastError, attribution: ATTRIBUTION,
     });
@@ -172,11 +167,19 @@ export function indexResponse(state: State, url: URL, now: number) {
     const { price, degraded } = view(state, key, now, undefined, [id]);
     return { id, issuer, price, degraded };
   });
-  return send(200, { ...scenario, baseline: { price: base.price, degraded: base.degraded }, outages });
+  // The board is compared with the untouched index, whatever the replay.
+  return send(200, { ...scenario, board: base.board, baseline: { price: base.price, degraded: base.degraded }, outages });
 }
 
-/** One poll: prices for every issuer in one call, then the snapshots; history gets one point per company. */
-export async function poll(state: State, fetchQuotes: (ids: string[]) => Promise<Quotes>, rpcUrl: string) {
+/** One read of the v2 board. A failed read keeps the last one, which `boardView` drops once it is too old. */
+export async function refreshBoard(state: State, fetch = globalThis.fetch) {
+  if (!state.v2) return;
+  const slots = await readBoard(state.v2, fetch);
+  state.board = slots && { slots, readAt: nowS() };
+}
+
+/** One poll: prices for every issuer in one call; history gets one point per company. */
+export async function poll(state: State, fetchQuotes: (ids: string[]) => Promise<Quotes>) {
   const ids = [...new Set(Object.values(state.companies).flatMap((c) => Object.values(c.baskets).flatMap((b) => b.issuers.map((i) => i.id))))];
   try {
     state.quotes = await fetchQuotes(ids);
@@ -185,16 +188,13 @@ export async function poll(state: State, fetchQuotes: (ids: string[]) => Promise
   } catch (error) {
     state.lastError = error instanceof Error ? error.message : String(error);
   }
-  await Promise.all(Object.entries(state.snapshots).map(async ([symbol, address]) => {
-    state.onchain[symbol] = await readSnapshot(rpcUrl, address).catch(() => state.onchain[symbol] ?? null);
-  }));
   const now = nowS();
   expire(state, now);
   for (const key of Object.keys(state.companies)) {
     const v = view(state, key, now);
     const points = (state.history[key] ??= []);
-    points.push({ t: now, price: v.price, spread: v.spread, asOf: v.asOf, degraded: v.degraded,
-      onchain: v.onchain?.price ?? null, onchainPublishedAt: v.onchain?.publishedAt });
+    // A stale board price is not one the exchange opens positions on: leave a gap.
+    points.push({ t: now, price: v.price, spread: v.spread, asOf: v.asOf, degraded: v.degraded, board: v.board && !v.board.stale ? v.board.price : null });
     if (points.length > state.historySize) points.splice(0, points.length - state.historySize);
   }
 }
@@ -204,18 +204,27 @@ async function main() {
   const plan = planFromEnv(env);
   const pollS = Number(env.INDEX_POLL_S) || DEFAULT_POLL_S[plan.plan];
   const companies = JSON.parse(readFileSync(new URL("../baskets.json", import.meta.url), "utf8")) as Record<string, Company>;
-  const deployment = JSON.parse(readFileSync(env.EQUINOX_DEPLOYMENT ?? new URL("../../../config/equinox-deployment.json", import.meta.url), "utf8"));
-  const snapshots = Object.fromEntries((deployment.markets ?? []).map((m: { symbol: string; oracleSnapshot: string }) => [m.symbol, m.oracleSnapshot]));
-  const state: State = { companies, snapshots, quotes: {}, fetchedAt: null, lastError: null, onchain: {}, history: {}, historySize: Number(env.INDEX_HISTORY) || 2_880, pollS };
-  const rpcUrl = env.SOLANA_RPC_URL ?? "https://api.devnet.solana.com";
+  const v2 = JSON.parse(readFileSync(new URL("../v2.json", import.meta.url), "utf8")) as BoardConfig;
+  const state: State = { companies, quotes: {}, fetchedAt: null, lastError: null, v2, board: null, history: {}, historySize: Number(env.INDEX_HISTORY) || 2_880, pollS };
   const corsOrigins = (env.INDEX_CORS_ORIGINS ?? "https://equinox.ansht.workers.dev,http://localhost:3000,http://127.0.0.1:3000").split(",").map((o) => o.trim()).filter(Boolean);
   const dashboard = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
   const fetchQuotes = (ids: string[]) => fetchPrices(ids, plan);
   const host = env.HOST ?? "127.0.0.1";
   const port = Number(env.PORT ?? 8787);
   createServer(handler(state, { corsOrigins, dashboard })).listen(port, host, () => console.log(`equinox-index on http://${host}:${port} (CoinGecko ${plan.plan} plan, every ${pollS}s)`));
+  // The board has its own loop: it moves far more often than CoinGecko is polled.
+  let boardError: string | null = null;
+  const board = async () => {
+    for (;;) {
+      const error = await refreshBoard(state).then(() => (state.board ? null : "no price board at " + v2.board), (e) => (e instanceof Error ? e.message : String(e)));
+      if (error !== boardError) console.error(error ? `board: ${error}` : "board: readable again");
+      boardError = error;
+      await new Promise((r) => setTimeout(r, BOARD_POLL_MS));
+    }
+  };
+  void board();
   for (;;) {
-    await poll(state, fetchQuotes, rpcUrl);
+    await poll(state, fetchQuotes);
     if (state.lastError) console.error(`poll: ${state.lastError}`);
     await new Promise((r) => setTimeout(r, pollS * 1000));
   }

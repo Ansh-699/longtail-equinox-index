@@ -1,0 +1,6 @@
+{
+  "rollupRpc": "https://devnet-as.magicblock.app",
+  "board": "86Rz6xuTKUbTxrtQ4uXgQdkbkSRPSpYSe3NZhXsBbFNM",
+  "priceScale": 10000,
+  "markets": { "OPENAI-PERP": 0, "ANTHROPIC-PERP": 1, "SPACEX-PERP": 2, "TSLA-PERP": 3 }
+}

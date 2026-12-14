@@ -7,8 +7,8 @@ import { handler, type State } from "./server.ts";
 export function demoState(companies: State["companies"], quotes: State["quotes"]): State {
   const asOf = quotes["spacex-xstocks"].last_updated_at! + 30;
   const state: State = {
-    companies, snapshots: {}, quotes, fetchedAt: asOf,
-    lastError: null, onchain: {}, history: {}, historySize: 0, pollS: 0,
+    companies, quotes, fetchedAt: asOf,
+    lastError: null, v2: null, board: null, history: {}, historySize: 0, pollS: 0,
   };
   // Deterministic five-minute scenarios, anchored at the exact fixture price.
   for (const [key, company] of Object.entries(state.companies)) {
@@ -20,7 +20,7 @@ export function demoState(companies: State["companies"], quotes: State["quotes"]
       const scenario = Object.fromEntries(Object.entries(quotes).map(([id, quote]) =>
         [id, { ...quote, usd: quote.usd! * scale, last_updated_at: quote.last_updated_at! - i * 300 }]));
       const { price, spread, asOf: published, degraded } = computeCompany(company, scenario, t);
-      points.push({ t, price, spread, asOf: published, degraded, onchain: null });
+      points.push({ t, price, spread, asOf: published, degraded, board: null });
       seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
       scale *= 1 + (seed / 2 ** 32 - 0.54) * 0.005;
     }

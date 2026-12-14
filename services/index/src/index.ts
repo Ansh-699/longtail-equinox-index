@@ -1,7 +1,7 @@
 // The Equinox Index: one price per company from every issuer's token.
 // Pure functions over a CoinGecko /simple/price response; no I/O here.
 
-import { blend, conversionWeight, type Schedule } from "./conversion.ts";
+import { blend, conversionWeight, type ConfidenceBasis, type Schedule } from "./conversion.ts";
 
 export type Quote = { usd?: number; usd_24h_vol?: number; last_updated_at?: number };
 export type Quotes = Record<string, Quote>;
@@ -24,15 +24,25 @@ export type BasketIndex = {
   label: string; price: number | null;
   /** Dispersion: half the range of the issuers used. */
   spread: number;
-  /** What can be posted on chain: the spread, clamped to 0.9% of the price (the program refuses above 1%). */
+  /**
+   * How far the index can be from an issuer it used: the largest absolute
+   * distance, in the unit of `price` and never capped. With fewer than two
+   * issuers there is nothing to measure, so it is SINGLE_SOURCE_CONFIDENCE of
+   * the price, a stated haircut.
+   */
   confidence: number;
+  confidenceBasis: ConfidenceBasis;
+  /** Issuers used, after the stale and outlier filters. */
+  sources: number;
   /** The oldest last_updated_at among the issuers used. */
   asOf: number | null;
   degraded: boolean; reasons: string[]; issuers: IssuerRow[];
 };
 
-/** Above 1% the program refuses the price (programs/equinox/src/oracle_snapshot.rs). */
-export const MAX_CONFIDENCE = 0.009;
+/** One issuer cannot disagree with itself: 0.5% of the price is policy, not a measurement. */
+export const SINGLE_SOURCE_CONFIDENCE = 0.005;
+/** The v2 program refuses a price whose confidence is above 1% of it (programs/equinox-v2/src/oracle.rs, MAX_CONFIDENCE_DIVISOR). */
+export const MAX_TRADABLE_CONFIDENCE = 0.01;
 /** Outliers: further from the median than OUTLIER_K robust deviations, and than OUTLIER_FLOOR of the price. */
 const OUTLIER_K = 3;
 const OUTLIER_FLOOR = 0.01;
@@ -104,15 +114,19 @@ export function computeBasket(basket: Basket, quotes: Quotes, nowS: number): Bas
 
   const reasons: string[] = [];
   if (used.length < basket.quorum) reasons.push(`quorum: ${used.length} of ${basket.quorum} issuers`);
-  if (!used.length) return { label: basket.label, price: null, spread: 0, confidence: 0, asOf: null, degraded: true, reasons, issuers: rows };
+  if (!used.length) return { label: basket.label, price: null, spread: 0, confidence: 0, confidenceBasis: "single-source floor", sources: 0, asOf: null, degraded: true, reasons, issuers: rows };
 
   const weights = capWeights(used.map((r) => r.volume), basket.weightCap);
   used.forEach((r, i) => { r.weight = weights[i]; });
   const price = weightedMedian(used.map((r) => ({ price: r.price!, weight: r.weight })));
   const prices = used.map((r) => r.price!);
   const spread = (Math.max(...prices) - Math.min(...prices)) / 2;
+  // Not half the range: with two issuers the weighted median can sit on one of them, a full range from the other.
+  const measured = used.length >= 2;
   return {
-    label: basket.label, price, spread, confidence: Math.min(spread, price * MAX_CONFIDENCE),
+    label: basket.label, price, spread,
+    confidence: measured ? Math.max(...prices.map((p) => Math.abs(p - price))) : price * SINGLE_SOURCE_CONFIDENCE,
+    confidenceBasis: measured ? "max deviation" : "single-source floor", sources: used.length,
     asOf: Math.min(...used.map((r) => nowS - r.ageS!)),
     degraded: reasons.length > 0, reasons, issuers: rows,
   };
@@ -121,6 +135,14 @@ export function computeBasket(basket: Basket, quotes: Quotes, nowS: number): Bas
 export type CompanyIndex = {
   symbol: string; name: string; source: string;
   price: number | null; spread: number; spreadPct: number | null; confidence: number;
+  /** `confidence` as a percentage of the price; null without a price. */
+  confidencePct: number | null;
+  confidenceBasis: ConfidenceBasis;
+  sources: number;
+  /** Whether /v2 can take this price: not degraded, and confidence at most 1% of it. */
+  tradable: boolean;
+  /** Why it is not tradable, in a sentence; null when it is. */
+  pauseReason: string | null;
   asOf: number | null; degraded: boolean; reasons: string[];
   baskets: Record<string, BasketIndex>;
   /** Weight of the `to` basket in a scheduled conversion. */
@@ -144,11 +166,20 @@ export function computeCompany(company: Company, quotes: Quotes, nowS: number): 
     if (!headline) throw new Error(`${company.symbol}: no basket named ${company.index}`);
   }
   const { listed, locked } = baskets;
+  const { price, confidence, degraded, reasons } = headline;
+  const confidencePct = price ? (confidence / price) * 100 : null;
+  const limitPct = MAX_TRADABLE_CONFIDENCE * 100;
+  // Two decimals near the limit, so 1.04% never reads "1.0% (limit 1.0%)".
+  const pauseReason = price == null || degraded ? `Index degraded (${reasons.join("; ") || "no price"})`
+    : confidence > price * MAX_TRADABLE_CONFIDENCE ? `Issuers disagree by ${confidencePct!.toFixed(confidencePct! < 2 ? 2 : 1)}% (limit ${limitPct.toFixed(1)}%)`
+    : null;
   return {
     symbol: company.symbol, name: company.name, source: company.index,
-    price: headline.price, spread: headline.spread,
-    spreadPct: headline.price ? (headline.spread / headline.price) * 100 : null,
-    confidence: headline.confidence, asOf: headline.asOf, degraded: headline.degraded, reasons: headline.reasons,
+    price, spread: headline.spread,
+    spreadPct: price ? (headline.spread / price) * 100 : null,
+    confidence, confidencePct, confidenceBasis: headline.confidenceBasis, sources: headline.sources,
+    tradable: pauseReason == null, pauseReason,
+    asOf: headline.asOf, degraded, reasons,
     baskets, conversion,
     lockedDiscountPct: listed?.price && locked?.price ? (locked.price / listed.price - 1) * 100 : null,
     notes: company.notes ?? [],
