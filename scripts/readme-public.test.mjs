@@ -14,6 +14,7 @@ const FILES = new Set(`Cargo.toml Cargo.lock LICENSE .env.example .gitignore REA
   services/market-maker/Cargo.toml services/market-maker/Cargo.lock scripts/e2e/index-live.mts scripts/e2e/index.mts scripts/e2e/v2.mts scripts/e2e/harness.mts
   scripts/install-equinox-toolchain.sh scripts/verify-sbf-artifact.py scripts/secret-scan.sh
   docs/screenshots/05-sample-index.png docs/screenshots/06-sample-replay.png docs/screenshots/07-sample-mobile.png docs/screenshots/08-terminal.png
+  docs/screenshots/09-index-live.png docs/screenshots/10-index-live-phone.png
   docs/v2/architecture.md docs/v2/cost.md`.split(/\s+/));
 const DROPPED = ["services/index/deploy/", "app/README.md", "programs/equinox/README.md", "clients/equinox/README.md"];
 // The nine root scripts the public package.json keeps, and those of the index service, whose package.json is published whole.

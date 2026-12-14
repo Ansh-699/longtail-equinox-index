@@ -30,8 +30,8 @@ const READ_MS = 3_000;
 
 const FEATURES = [
   { title: "Matched in a MagicBlock rollup", body: "The order book lives in a MagicBlock Ephemeral Rollup, so an order does not wait for a Solana block. The terminal shows how long each transaction took." },
-  { title: "One index price per company", body: `Each market trades on the Equinox Index: one price built from every issuer's token for that company, posted to the rollup by a keeper. A price older than ${MAX_PRICE_AGE_SECONDS} seconds closes its market to new positions.` },
-  { title: "Collateral stays on Solana", body: "Test USDC sits in the program vault on Solana devnet. The rollup holds the book and the positions, and a withdrawal is paid on Solana after a checkpoint." },
+  { title: "One index price per company", body: `Each market trades on the Equinox Index: one price built from the issuers' tokens for that company, posted to the rollup by a keeper. A price older than ${MAX_PRICE_AGE_SECONDS} seconds closes its market to new positions.` },
+  { title: "Collateral stays on Solana", body: "Test USDC sits in the program vault on Solana devnet. The rollup holds the book and the positions. A withdrawal is paid on Solana: in seconds when the last checkpoint and your deposits since cover it, otherwise after the next checkpoint." },
 ] as const;
 
 export function LandingView() {

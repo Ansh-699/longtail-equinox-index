@@ -1,6 +1,6 @@
 # Equinox Index
 
-One price per company, built from every issuer's token for that company.
+One price per company, built from the issuers' tokens for that company.
 
 SpaceX, Anthropic and OpenAI trade on chain through several tokenized-stock
 and pre-IPO wrappers: xStocks, bStocks, Ondo, Robinhood, Backpack, Republic,

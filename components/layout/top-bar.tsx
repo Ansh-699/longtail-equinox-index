@@ -33,20 +33,17 @@ function branchFor(auth: AppAuth): AuthDisplayBranch {
 }
 
 const NAV = [
-  // The v2 exchange: one vault, cross margin, rollup-only book (features/v2). v1's terminal and
-  // its launchpad are retired on devnet: they stay at /trade and /launch for anyone who has the
-  // address, and this navigation does not list them.
+  // The v2 exchange: one vault, cross margin, rollup-only book (features/v2). v1's terminal, its
+  // pre-IPO page and its launchpad are retired on devnet: they stay at /trade, /pre-ipo and
+  // /launch for anyone who has the address, and this navigation does not list them.
   { id: "v2", href: "/v2", label: "Trade" },
-  { id: "pre-ipo", href: "/pre-ipo", label: "Pre-IPO" },
 ] as const satisfies readonly { id: ActiveSection; href: string; label: string }[];
 /** Pages of the v1 exchange, its launchpad and its accounts. They stay reachable and say that v1 is retired. */
 const V1_SECTIONS: readonly ActiveSection[] = ["trade", "launch", "pre-ipo", "portfolio", "activity", "settings", "diagnostics"];
 
-/** Account pages live behind the wallet pill (drawer tabs) rather than the
- * main nav; the mobile menu lists them too. */
+/** What the mobile menu lists after the main nav: the gear's page. v1's portfolio and activity
+ * pages are not listed. A signed-in wallet's drawer still opens them. */
 const ACCOUNT_NAV = [
-  { id: "portfolio", href: "/portfolio", label: "Portfolio" },
-  { id: "activity", href: "/activity", label: "Activity" },
   { id: "settings", href: "/settings", label: "Settings" },
 ] as const satisfies readonly { id: ActiveSection; href: string; label: string }[];
 const ACCOUNT_SECTIONS: readonly ActiveSection[] = ["portfolio", "activity", "settings", "diagnostics"];

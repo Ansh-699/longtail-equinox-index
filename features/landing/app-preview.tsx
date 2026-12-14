@@ -318,7 +318,7 @@ function PreIpoScreen({ markets }: { markets: MarketFacts[] }) {
   return (
     <div className={css.pad}>
       <div className={css.screenHead}>
-        <div><h3>Pre-IPO perpetuals</h3><p className={css.muted}>Each trades on the Equinox Index: one price from every issuer&apos;s token for that company.</p></div>
+        <div><h3>Pre-IPO perpetuals</h3><p className={css.muted}>Each trades on the Equinox Index: one price from the issuers&apos; tokens for that company.</p></div>
         <a className={css.chip} href={COINGECKO_URL} target="_blank" rel="noopener noreferrer">{COINGECKO_CREDIT}</a>
       </div>
       <div className={css.cards}>

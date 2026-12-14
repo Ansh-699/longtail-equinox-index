@@ -485,9 +485,10 @@ Read from `features/v2/v2-terminal.tsx` and `features/v2/model.ts`:
   takes no new positions, and that an account holding a position in it
   cannot withdraw, open positions or be liquidated until a fresh price is
   posted. The Withdraw button is disabled for such an account.
-- **Payouts.** "Paid after the next checkpoint. Checkpoints for withdrawals
-  are at least 5 minutes apart and limited per day; otherwise within 12
-  hours."
+- **Payouts.** "Paid in seconds when the last checkpoint and your deposits
+  since cover it, otherwise after the next checkpoint. Checkpoints for
+  withdrawals are at least 5 minutes apart and limited per day; otherwise
+  within 12 hours." The tile above it reads "To be paid on Solana".
 - **Liquidation.** "No liquidation has happened on devnet yet."
 - **A board price older than 24 hours** is not shown in the market header
   or on the home page (`shownPrice` in `features/v2/model.ts`). The

@@ -26,7 +26,7 @@ const L1 = new Connection("https://rpc.magicblock.app/devnet", "confirmed");
 /** What the faucet gives a new wallet (workers/src/faucet.ts, FAUCET_LAMPORTS). */
 const START_LAMPORTS = 15_000_000;
 const PAYOUT_WAIT_S = Number(process.env.PAYOUT_WAIT_S ?? 600);
-const PAYOUT_RULE = "Paid after the next checkpoint. Checkpoints for withdrawals are at least 5 minutes apart and limited per day; otherwise within 12 hours.";
+const PAYOUT_RULE = "Paid in seconds when the last checkpoint and your deposits since cover it, otherwise after the next checkpoint. Checkpoints for withdrawals are at least 5 minutes apart and limited per day; otherwise within 12 hours.";
 const wallet = Keypair.generate();
 // Runs of this script that died after funding left five accounts with open positions and no key
 // (the keeper writes each at every checkpoint). The key goes to disk before any money does.

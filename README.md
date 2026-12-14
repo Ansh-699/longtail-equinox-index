@@ -11,7 +11,7 @@
 <p align="center">
   <b>CoinGecko Long Tail · Trading track</b><br>
   Perpetual futures on OpenAI, Anthropic, SpaceX and Tesla on Solana devnet. You sign with your own wallet and trade test USDC.<br>
-  Each market is priced by one index per company, built from every issuer's token for that company on the CoinGecko API.
+  Each market is priced by one index per company, built from the issuers' tokens for that company on the CoinGecko API.
 </p>
 
 <p align="center">
@@ -30,8 +30,9 @@
 
 Several issuers sell a token for the same company, and their prices
 disagree. A perp that reads one of them inherits that issuer's bad prints.
-The Equinox Index reads all of them, drops stale quotes and outliers, and
-takes a volume-weighted median in which no issuer weighs more than a cap.
+The Equinox Index reads the tokens in its baskets, drops stale quotes and
+outliers, and takes a volume-weighted median in which no issuer weighs more
+than a cap.
 Everything in this entry runs on Solana devnet with test tokens that have
 no value. One page of the older v1 exchange, `/launch/mainnet`, is a real
 mainnet launchpad. It is not part of the entry and no page links to it.
@@ -231,7 +232,9 @@ price source of the four v2 markets.
   PreStocks claim now and ramps to 5 listed-stock tokens over the 30 days
   before its lockup ends, about 27 May 2027. That is 23 ids. The other 2
   are SpaceX pre-IPO wrappers, which the dashboard shows beside the index
-  and the SpaceX index does not use.
+  and the SpaceX index does not use. The baskets leave out Tessera's SpaceX
+  token, because its share-to-token ratio is unknown. The dashboard says so
+  under the SpaceX tables.
 - An issuer more than 3 scaled median absolute deviations and more than 1%
   from the median is rejected. Below quorum the index is marked degraded
   and the keeper stops posting it.
@@ -252,7 +255,7 @@ price source of the four v2 markets.
   age, with `ageS` and `stale` beside it. A held position's index price
   and PnL still use the board.
 - Attribution: the dashboard's footer reads "Data by CoinGecko API", linked
-  to coingecko.com, and each dashboard card carries a "Powered by
+  to coingecko.com, and each card that lists quotes carries a "Powered by
   CoinGecko" link. The terminal reads "Data by CoinGecko API" on its price
   line, which wraps and stays in view at every width. The home page reads
   it in the first screen. Every API response carries both strings in
@@ -349,21 +352,29 @@ npm run check:secrets    # scan tracked files and bundles for secret patterns
 | Live check of `/v2`: new wallet, faucet to paid withdrawal | `SITE=https://equinox.ansht.workers.dev/v2 node scripts/e2e/v2.mts` |
 | Offline index replay in Chrome | `node scripts/e2e/index.mts` |
 
+The live check of `/v2` writes a new wallet key under
+`~/.config/solana/eqv2-journey` on the machine that runs it, draws test
+funds from the operator's faucet and sends devnet transactions.
+
 The working repository also runs browser specs of the terminal on canned
 replies, the market API's tests and the deployment commands. The public
 copy leaves those out.
 
 ## Screenshots
 
-| The v2 terminal, priced by the index | The index: every issuer, its weight and what was left out |
+| The v2 terminal, priced by the index | The index: the issuers' tokens, their weights and what was left out |
 |---|---|
-| ![Equinox v2 terminal on ANTHROPIC-PERP](docs/screenshots/08-terminal.png) | ![Sample SpaceX quotes on the index dashboard](docs/screenshots/05-sample-index.png) |
-| ![A 45% higher bStocks price rejected in the replay](docs/screenshots/06-sample-replay.png) | ![The replay on a phone](docs/screenshots/07-sample-mobile.png) |
+| ![Equinox v2 terminal on ANTHROPIC-PERP](docs/screenshots/08-terminal.png) | ![The live SpaceX index on the dashboard, 1,280 px wide](docs/screenshots/09-index-live.png) |
+| | ![The live SpaceX index on a phone screen, 390 px wide](docs/screenshots/10-index-live-phone.png) |
 
 The terminal screenshot is the live site at
 <https://equinox.ansht.workers.dev/v2>, signed out, in a window of 1,440
 by 900 px, taken on 14 Dec 2026 at 18:33 UTC. Its chart's time axis is in
-UTC. The three dashboard screenshots (13 Dec 2026) use invented prices.
+UTC. The two index screenshots are the live dashboard at
+<https://equinox.ansht.in/index?symbol=SPACEX>, taken in headless Chrome
+on 14 Dec 2026 at 22:32 UTC: the whole page at 1,280 px wide, and the
+first screen of a window of 390 by 844 px. Their prices are the CoinGecko
+quotes the index held at that minute.
 
 ## Built from 1 Dec 2026
 
@@ -424,7 +435,7 @@ Worker, the wallet and sign-in code, and the docs site.
 | **Accounts committed to Solana** | 27 per market per commit | 6 fixed commits per checkpoint plus one per account with an open position (14 on 14 Dec 2026) |
 | **Wallet prompts per order** | none after one signed message (in-app trading key) | one per order, or none after one approval (a session key that can place and cancel, never withdraw) |
 | **Markets** | TSLA, OPENAI, ANTHROPIC | OpenAI, Anthropic, SpaceX, Tesla, all priced by the Equinox Index |
-| **Price source** | Pyth for TSLA, one issuer (PreStocks) for the others | every issuer's token, through the index |
+| **Price source** | Pyth for TSLA, one issuer (PreStocks) for the others | the issuers' tokens, through the index |
 
 Measured on the live site on 8 Dec 2026 with a new wallet
 (`scripts/e2e/v2.mts`). The withdrawal in this run was covered by the
@@ -448,12 +459,15 @@ A commit costs 0.001 SOL per account after its first 25 (measured on 2 and
 
 v1 was built from September to November 2026, before the hackathon. The
 site at this commit treats it as retired on devnet. The home page and the
-navigation do not link to `/trade`. The navigation does not list `/launch`
-either, and the home page's footer links it as "Launchpad (v1, retired)".
-The v1 pages that remain (`/trade`, `/launch`, `/pre-ipo`, `/portfolio`,
-`/activity`, `/settings`) carry a notice and still link to each other. The
-market API's v1 jobs and v1 faucet run only while `V1_JOBS` is `on`. The
-numbers below were measured while it ran.
+navigation do not link to `/trade`. The navigation lists one page, "Trade"
+(`/v2`): not `/launch`, `/pre-ipo`, `/portfolio` or `/activity`. The home
+page's footer links `/launch` as "Launchpad (v1, retired)". The v1 pages
+that remain (`/trade`, `/launch`, `/pre-ipo`, `/portfolio`, `/activity`,
+`/settings`) open by their address and carry a notice. Some still link to
+each other: the header's gear opens `/settings`, a signed-in wallet's
+drawer opens `/portfolio` and `/activity`, and `/portfolio`, `/settings`
+and `/pre-ipo` link to `/trade`. The market API's v1 jobs and v1 faucet run
+only while `V1_JOBS` is `on`. The numbers below were measured while it ran.
 
 | | |
 |---|---|
@@ -480,7 +494,7 @@ Its checks: `cargo test --manifest-path programs/equinox/Cargo.toml` (needs
 
 | Path | Owns |
 |---|---|
-| [`services/index/`](services/index/README.md) | Equinox Index: one price per company from every issuer's token (CoinGecko), API and dashboard. |
+| [`services/index/`](services/index/README.md) | Equinox Index: one price per company from the issuers' tokens (CoinGecko), API and dashboard. |
 | [`programs/equinox-v2/`](programs/equinox-v2/README.md) | The v2 program: one vault, cross-margin accounts, rollup-only book, checkpoints, funding, liquidation, LP vault, sessions. |
 | `services/keeper-v2/`, `clients/equinox-v2/` | The keeper (prices, fills, funding, liquidations, checkpoints, payouts) and the TypeScript client. |
 | `features/v2/`, `app/`, `components/`, `lib/` | The `/v2` terminal, the home page, wallet and sign-in. |

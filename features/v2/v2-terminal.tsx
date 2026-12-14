@@ -37,8 +37,15 @@ import { v2Signer } from "./signer";
 const SLIPPAGE_OPTIONS = [10, 50, 100];
 /** Opening an account needs about this much SOL. The faucet tops up wallets below the same line (workers/src/faucet.ts, SOL_TOP_UP_BELOW). */
 const LOW_SOL_LAMPORTS = 10_000_000n;
-/** The keeper's checkpoint rules as deployed: CHECKPOINT_MIN_GAP_SECONDS 300, a daily budget for early checkpoints, CHECKPOINT_CADENCE_SECONDS 43200. */
-const PAYOUT_RULE = "Paid after the next checkpoint. Checkpoints for withdrawals are at least 5 minutes apart and limited per day; otherwise within 12 hours.";
+/** A test USDC amount: the figure with no dollar sign, because test tokens are not dollars. Prices keep `formatUsd`. */
+const formatTestUsdc = (value: number) => value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/**
+ * `pay_withdrawal` in custody.rs: the rollup pays a request right after committing it, up to the account's last checkpoint
+ * record plus its deposits since. The keeper pays the rest after the next checkpoint. Its checkpoint rules as deployed:
+ * CHECKPOINT_MIN_GAP_SECONDS 300, a daily budget for early checkpoints, CHECKPOINT_CADENCE_SECONDS 43200.
+ * scripts/e2e/v2.mts holds the same sentence and asserts it.
+ */
+const PAYOUT_RULE = "Paid in seconds when the last checkpoint and your deposits since cover it, otherwise after the next checkpoint. Checkpoints for withdrawals are at least 5 minutes apart and limited per day; otherwise within 12 hours.";
 /** Who quotes and who holds the open interest on devnet. The bot is scripts/v2/quote-bot.mjs. */
 const LIQUIDITY_RULE = "Liquidity: operator test bot, fixed size.";
 /** `liquidation.rs`: anyone may liquidate; half the position; a fee of 1% of what is closed, capped at what the account still holds. */
@@ -450,7 +457,7 @@ function Ticket({ slippageBps, onSlippage, stale, market, owner, status, signing
         <div className="flex flex-col gap-1.5">
           <div className="flex items-baseline justify-between">
             <label htmlFor="v2-size" className={LABEL}>Size</label>
-            <span className="tnum text-[11.5px] text-[var(--t-text-3)]">{owner ? `${formatUsd(usd(available))} available` : `${shares(lot)} share minimum`}</span>
+            <span className="tnum text-[11.5px] text-[var(--t-text-3)]">{owner ? `${formatTestUsdc(usd(available))} test USDC available` : `${shares(lot)} share minimum`}</span>
           </div>
           <div className="relative">
             <input id="v2-size" type="number" step={sharesOf(lot, market.scale)} inputMode="decimal" placeholder="0.00" value={size} onChange={(e) => setSize(e.target.value)} className={INPUT} />
@@ -467,8 +474,8 @@ function Ticket({ slippageBps, onSlippage, stale, market, owner, status, signing
             <div className={ROW}><dt className={LABEL}>Average price</dt><dd>{preview?.filled ? formatUsd(Number(preview.quote) / Number(preview.filled) / market.scale, digits) : "—"}</dd></div>
             <div className={ROW}><dt className={LABEL}>{immediate ? "Unfilled · cancels" : "Unfilled · rests"}</dt><dd>{preview && !preview.error ? `${shares(preview.remaining)} shares` : "—"}</dd></div>
           </> : null}
-          <div className={ROW}><dt className={LABEL}>Notional at limit</dt><dd>{limit && quantity ? formatUsd(usd(limit * quantity)) : "—"}</dd></div>
-          <div className={ROW}><dt className={LABEL}>Extra margin ({Number(marginBps) / 100}%)</dt><dd>{margin === null ? "—" : formatUsd(usd(margin))}</dd></div>
+          <div className={ROW}><dt className={LABEL}>Notional at limit</dt><dd>{limit && quantity ? `${formatTestUsdc(usd(limit * quantity))} test USDC` : "—"}</dd></div>
+          <div className={ROW}><dt className={LABEL}>Extra margin ({Number(marginBps) / 100}%)</dt><dd>{margin === null ? "—" : `${formatTestUsdc(usd(margin))} test USDC`}</dd></div>
         </dl>
         {kind !== "post" && !problem ? <p className="text-[11.5px] text-[var(--t-text-3)]">Estimates use the current book. Fills may change.</p> : null}
         {problem && !missing ? <p role="status" className="text-[11.5px] text-[var(--t-warn)]">{problem}</p> : null}
@@ -487,7 +494,7 @@ function Ticket({ slippageBps, onSlippage, stale, market, owner, status, signing
         {owner && writes ? (
           <div className="flex items-center justify-between gap-2 border-t border-[var(--t-surface-2)] pt-2.5 text-[11.5px] leading-snug text-[var(--t-text-2)]" data-testid="session-control">
             {session.active && session.expiresAt
-              ? <span className="flex items-center gap-1.5"><span aria-hidden className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[var(--t-up)]" />One-click trading on until {new Date(session.expiresAt * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</span>
+              ? <span className="flex items-center gap-1.5"><span aria-hidden className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[var(--t-up)]" />One-click trading on until {new Date(session.expiresAt * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}</span>
               : <span>One-click trading: approve once, then orders and cancels skip the wallet. It cannot withdraw.</span>}
             <button type="button" className={BUTTON_SMALL} disabled={actions.busy} onClick={() => void (session.active ? session.end() : session.start())}>{session.active ? "End" : "Enable"}</button>
           </div>
@@ -540,7 +547,7 @@ function Account({ auth, owner, signingReady, base, summary, hasRollupAccount, a
   ) : undefined;
   const wallet = <>
     <div className="grid grid-cols-2 gap-2">
-      {tile("Wallet USDC", formatUsd(usd(base.usdc)), "Test USDC in your wallet")}
+      {tile("Wallet USDC", formatTestUsdc(usd(base.usdc)), "Test USDC in your wallet")}
       {tile("Wallet SOL", `${(Number(base.sol) / 1e9).toFixed(3)} SOL`, "For network fees")}
     </div>
     <p role="status" className={faucet.message ? "text-[11.5px] leading-relaxed text-[var(--t-text-2)]" : "sr-only"}>{faucet.message}</p>
@@ -560,15 +567,15 @@ function Account({ auth, owner, signingReady, base, summary, hasRollupAccount, a
     : withdrawAtoms !== null && withdrawAtoms > available ? "That is more than is available." : null;
   return frame(<>
     {wallet}
-    <h3 className={`${SECTION_TITLE} mt-1`}>Trading account</h3>
+    <h3 className={`${SECTION_TITLE} mt-1`}>Trading account · test USDC</h3>
     <div className="grid grid-cols-2 gap-2">
-      {tile("Available", formatUsd(usd(available)), "Free to trade or withdraw")}
-      {tile("Margin in use", formatUsd(usd(summary.margin)), "Positions and orders")}
-      {tile("Collateral", formatUsd(usd(summary.collateral)), "In the vault on Solana")}
-      {tile("Unrealised PnL", formatUsd(usd(summary.pnl)), "At the index price", summary.pnl > 0n ? "text-[var(--t-up)]" : summary.pnl < 0n ? "text-[var(--t-down)]" : undefined)}
-      {tile("Withdrawn", formatUsd(usd(summary.paid)), "Paid to your wallet")}
-      {summary.pendingDeposit > 0n ? tile("Deposit pending", formatUsd(usd(summary.pendingDeposit)), "Credited by your next order") : null}
-      {summary.withdrawing > 0n ? tile("Payout pending", formatUsd(usd(summary.withdrawing)), "After the next checkpoint") : null}
+      {tile("Available", formatTestUsdc(usd(available)), "Free to trade or withdraw")}
+      {tile("Margin in use", formatTestUsdc(usd(summary.margin)), "Positions and orders")}
+      {tile("Collateral", formatTestUsdc(usd(summary.collateral)), "In the vault on Solana")}
+      {tile("Unrealised PnL", formatTestUsdc(usd(summary.pnl)), "At the index price", summary.pnl > 0n ? "text-[var(--t-up)]" : summary.pnl < 0n ? "text-[var(--t-down)]" : undefined)}
+      {tile("Withdrawn", formatTestUsdc(usd(summary.paid)), "Paid to your wallet")}
+      {summary.pendingDeposit > 0n ? tile("Deposit pending", formatTestUsdc(usd(summary.pendingDeposit)), "Credited by your next order") : null}
+      {summary.withdrawing > 0n ? tile("Payout pending", formatTestUsdc(usd(summary.withdrawing)), "To be paid on Solana") : null}
     </div>
     {summary.withdrawing > 0n ? <p data-testid="payout-note" className="text-[11.5px] leading-relaxed text-[var(--t-text-2)]">{PAYOUT_RULE}</p> : null}
     <div className="grid grid-cols-2 gap-2">
@@ -647,7 +654,7 @@ function Tables({ status, stale, tick, slippageBps, positions, orders, market, s
                   <td className={`${cell} ${p.base > 0n ? "text-[var(--t-up)]" : p.base < 0n ? "text-[var(--t-down)]" : ""}`}>{p.base === 0n ? "—" : `${p.base > 0n ? "Long" : "Short"} ${formatShares(Math.abs(sharesOf(p.base, s)))}`}</td>
                   <td className={cell}>{p.averagePrice === null ? "—" : formatUsd(priceUsd(p.averagePrice, s))}</td>
                   <td className={cell}>{p.mark === null ? "—" : formatUsd(priceUsd(p.mark, s))}</td>
-                  <td className={`${cell} ${p.pnl > 0n ? "text-[var(--t-up)]" : p.pnl < 0n ? "text-[var(--t-down)]" : ""}`}>{formatUsd(usd(p.pnl))}</td>
+                  <td className={`${cell} ${p.pnl > 0n ? "text-[var(--t-up)]" : p.pnl < 0n ? "text-[var(--t-down)]" : ""}`}>{formatTestUsdc(usd(p.pnl))}</td>
                   <td className={`${cell} text-right`}>{closeButton(p)}</td>
                 </tr>
               );

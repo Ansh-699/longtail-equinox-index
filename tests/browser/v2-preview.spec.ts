@@ -178,7 +178,7 @@ test("the terminal credits CoinGecko in view and links only the entry", async ({
 
   // At 1366 px the header shows every link.
   const nav = page.getByRole("navigation", { name: "Primary navigation" });
-  await expect(nav.getByRole("link")).toHaveText(["Trade", "Pre-IPO"]);
+  await expect(nav.getByRole("link")).toHaveText(["Trade"]);
   await expect(page.getByRole("link", { name: "Docs" })).toHaveAttribute("href", `${REPO}#readme`);
   await expect(page.getByRole("link", { name: "Program on Solana Explorer" })).toHaveAttribute("href", `https://explorer.solana.com/address/${PROGRAM_ID}?cluster=devnet`);
   const index = page.getByRole("link", { name: "Equinox Index", exact: true });
@@ -186,6 +186,11 @@ test("the terminal credits CoinGecko in view and links only the entry", async ({
   for (const link of await index.all()) await expect(link).toHaveAttribute("href", `${DASHBOARD}?symbol=ANTHROPIC`);
   await expect(page.getByRole("link", { name: "How v2 works" })).toHaveAttribute("href", `${REPO}/blob/main/docs/v2/architecture.md`);
   await expect(page.locator(V1_LINKS)).toHaveCount(0);
+
+  // A phone's menu lists no v1 account page either.
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await expect(page.getByRole("navigation", { name: "Mobile navigation" }).getByRole("link")).toHaveText(["Trade", "Settings", "Docs ↗"]);
 });
 
 test("the home page credits CoinGecko on its first screen and links only the entry", async ({ page, context, baseURL }) => {
