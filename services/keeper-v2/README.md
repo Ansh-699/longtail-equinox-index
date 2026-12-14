@@ -6,8 +6,22 @@ One loop against the rollup endpoint, each tick:
 1. **Prices.** For each configured market, read `GET {INDEX_URL}/v1/index/:symbol`
    (only `price`, `confidence`, `asOf` and `degraded` are used) and post it
    with `PostPrice`, unless it is degraded, older than `maxQuoteAgeSeconds`
-   or wider than 1%. A jump larger than the program's move cap
+   or too wide. A jump larger than the program's move cap
    (0.5% + 0.1%/s, at most 10%) is followed in capped steps.
+
+   The confidence is posted as the index quotes it or not at all; it is
+   never reduced to fit. The program refuses a confidence above 1% of the
+   posted price (`oracle.rs`, whole atoms), and the keeper holds a quote to
+   that against both its own price and the price being posted. A market that
+   is refused goes stale after 10 s: the program then makes it reduce-only,
+   pauses its funding, and makes every account holding a position in it wait
+   (no withdrawal, no liquidation in any market) until it is posted again.
+   To keep a market at the limit from flapping, a stale slot is posted again
+   only at or under 0.8%. That rule reads only the slot's age and the quote,
+   so it is the same after a restart, and it means any gap in posting longer
+   than 10 s (a restart, an index outage) pauses a market whose confidence is
+   between 0.8% and 1% until it narrows. The refusal reads
+   `confidence 12.40% above the 1.00% limit` in the log and the status.
 2. **Fills.** `ConsumeEvents` for every market with unconsumed fills, passing
    the makers named in the ring.
 3. **Funding.** `UpdateFunding` every `FUNDING_INTERVAL_SECONDS` while the
@@ -83,8 +97,14 @@ signature, its age in seconds, failure counts and the last error, plus:
   budgetBlocked, withdrawalsWaiting}`.
 * `keeperL1 {address, lamports, low}`: the keeper's Solana wallet; `low`
   under 20,000,000 lamports.
-* `markets {SYMBOL: {posting, reason}}`: whether the last tick posted each
-  configured market's price, and why not.
+* `markets {SYMBOL: {posting, reason, confidencePct, limitPct,
+  slotAgeSeconds}}`: whether the last tick posted each configured market's
+  price, the refusal sentence when it did not, the quote's confidence and the
+  limit it was held to (percent of price; 1 while the slot is fresh, 0.8 once
+  it is stale), and the age of the slot on the board.
+* `frozenAccounts {count, owners}`: owners (the first 20) holding a position
+  in a market whose slot is stale. One such position blocks its holder's
+  withdrawals and liquidation in every market. Not in `/status/public`.
 
 It answers 503 (`healthy: false`) when the price job has not landed in 30 s,
 the payer is low, the budget blocks a waiting withdrawal, or the Solana

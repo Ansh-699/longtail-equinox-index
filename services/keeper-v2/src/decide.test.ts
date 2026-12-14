@@ -8,6 +8,8 @@ import {
   checkpointEstimate,
   checkpointLimit,
   checkpointUsers,
+  confidenceLimitBps,
+  frozenAccounts,
   fundingDue,
   health,
   liquidationCandidates,
@@ -168,7 +170,7 @@ describe("checkpoint decision", () => {
     const spaced = { cadenceSeconds: 1_000, notionalAtRisk: 10_000_000n, minGapSeconds: 300 };
     expect(decide({ users: waiting, policy: spaced })).toEqual({ action: "idle", reason: "withdrawals waiting: next checkpoint in 290 s" });
     expect(decide({ users: waiting, policy: spaced, now: 1_300 })).toEqual({ action: "run", reason: "withdrawals waiting" });
-    expect(decide({ users: [user(A, 0n, [{ market: 0, base: 10n }])], policy: spaced }).reason).toBe("notional at risk: next checkpoint in 290 s");
+    expect(decide({ users: [user(A, 0n, [{ market: 0, base: 10n }])], policy: spaced })).toEqual({ action: "idle", reason: "notional at risk: next checkpoint in 290 s" });
     // The default gap is five minutes, and the cadence is never held back by it.
     expect(decide({ users: waiting, policy: { cadenceSeconds: 1_000, notionalAtRisk: 10_000_000n }, now: 1_299 }).action).toBe("idle");
     expect(decide({ users: waiting, policy: { ...spaced, cadenceSeconds: 60 }, now: 1_060 })).toEqual({ action: "run", reason: "cadence" });
@@ -299,25 +301,83 @@ describe("reporter", () => {
   const cfg = { scale: 1_000_000, maxQuoteAgeSeconds: 5 };
   const slot = board(100_000_000n, 1_000).slots[0];
   // oracle.rs check_post, for checking what we post.
-  const accepted = (price: bigint, publishTime: number) => {
+  const accepted = (price: bigint, publishTime: number, confidence = 0n) => {
     const limit = BigInt(Math.min(50 + 10 * (publishTime - 1_000), 1_000));
     const moved = (price > slot.price ? price - slot.price : slot.price - price) * 10_000n;
-    return moved <= limit * slot.price;
+    return moved <= limit * slot.price && confidence <= price / 100n;
   };
+  const quote = (price: number, confidence: number, asOf = 1_001) => ({ price, confidence, asOf, degraded: false });
 
   it("posts the index price in atoms with its confidence", () => {
-    expect(nextPost({ price: 100.25, confidence: 0.05, asOf: 1_001, degraded: false }, slot, 1_001, cfg)).toEqual({
-      post: true, price: 100_250_000n, confidence: 50_000n, publishTime: 1_001, clamped: false,
+    expect(nextPost(quote(100.25, 0.05), slot, 1_001, cfg)).toEqual({
+      post: true, price: 100_250_000n, confidence: 50_000n, publishTime: 1_001, clamped: false, confidencePct: 0.05, limitPct: 1,
     });
     expect(nextPost({ price: 100, confidence: 0, asOf: new Date(1_001_000).toISOString(), degraded: false }, slot, 1_001, cfg).post).toBe(true);
+    // The fields the index service gained change nothing: the keeper decides from price and confidence.
+    const newer = { ...quote(100.25, 0.05), confidencePct: 0.05, confidenceBasis: "max deviation", sources: 3, tradable: false, pauseReason: "x" };
+    expect(nextPost(newer, slot, 1_001, cfg)).toEqual(nextPost(quote(100.25, 0.05), slot, 1_001, cfg));
   });
 
-  it("refuses degraded, old, missing or wide quotes", () => {
-    const base = { price: 100, confidence: 0, asOf: 1_001, degraded: false };
-    expect(nextPost({ ...base, degraded: true }, slot, 1_001, cfg)).toEqual({ post: false, reason: "index degraded" });
-    expect(nextPost({ ...base, asOf: 990 }, slot, 1_001, cfg)).toEqual({ post: false, reason: "quote stale" });
-    expect(nextPost({ ...base, price: 0 }, slot, 1_001, cfg)).toEqual({ post: false, reason: "no price" });
-    expect(nextPost({ ...base, confidence: 1.01 }, slot, 1_001, cfg)).toEqual({ post: false, reason: "confidence above 1%" });
+  it("refuses degraded, old or missing quotes, and says how wide they were", () => {
+    const base = quote(100, 0.5);
+    expect(nextPost({ ...base, degraded: true }, slot, 1_001, cfg)).toEqual({ post: false, reason: "index degraded", confidencePct: 0.5, limitPct: 1 });
+    expect(nextPost({ ...base, asOf: 990 }, slot, 1_001, cfg)).toMatchObject({ post: false, reason: "quote stale" });
+    expect(nextPost({ ...base, price: 0 }, slot, 1_001, cfg)).toEqual({ post: false, reason: "no price", confidencePct: null, limitPct: 1 });
+    expect(nextPost({ ...base, confidence: Number.NaN }, slot, 1_001, cfg)).toEqual({ post: false, reason: "no confidence", confidencePct: null, limitPct: 1 });
+    expect(nextPost({ ...base, confidence: -1 }, slot, 1_001, cfg)).toMatchObject({ post: false, reason: "no confidence" });
+  });
+
+  it("refuses a 12% spread with the sentence instead of posting a smaller confidence", () => {
+    // Issuers 12% apart around 900: once posted as 0.9%.
+    expect(nextPost(quote(100, 12), slot, 1_001, cfg)).toEqual({
+      post: false, reason: "confidence 12.00% above the 1.00% limit", confidencePct: 12, limitPct: 1,
+    });
+    expect(nextPost(quote(100, 1.24), slot, 1_001, cfg)).toMatchObject({ post: false, reason: "confidence 1.24% above the 1.00% limit" });
+  });
+
+  it("holds the confidence to exactly what oracle.rs accepts, in whole atoms", () => {
+    const small = { scale: 1, maxQuoteAgeSeconds: 5 };
+    const at = (price: bigint) => board(price, 1_000).slots[0];
+    // check_post: 10,000 takes 100 and refuses 101; 10,099 / 100 is still 100.
+    expect(nextPost(quote(10_000, 100), at(10_000n), 1_001, small)).toMatchObject({ post: true, confidence: 100n, confidencePct: 1 });
+    expect(nextPost(quote(10_000, 101), at(10_000n), 1_001, small)).toMatchObject({ post: false, reason: "confidence 1.01% above the 1.00% limit" });
+    expect(nextPost(quote(10_099, 100), at(10_099n), 1_001, small)).toMatchObject({ post: true, confidence: 100n });
+    expect(nextPost(quote(10_099, 101), at(10_099n), 1_001, small)).toMatchObject({ post: false, reason: "confidence 1.01% above the 1.00% limit" });
+    // What it posts, the program takes; one atom more and neither does.
+    for (const confidence of [999_999, 1_000_000, 1_000_001]) {
+      const d = nextPost(quote(100, confidence / 1e6), slot, 1_001, cfg);
+      expect(d.post).toBe(accepted(100_000_000n, 1_001, BigInt(confidence)));
+      if (d.post) expect(d.confidence).toBe(BigInt(confidence));
+    }
+  });
+
+  it("posts 0.95% on a fresh slot and refuses it on a stale one, which resumes at 0.8%", () => {
+    // Fresh: the last post is at most 10 s old.
+    expect(nextPost(quote(100, 0.95, 1_010), slot, 1_010, cfg)).toMatchObject({ post: true, confidence: 950_000n, confidencePct: 0.95, limitPct: 1 });
+    // Stale: 11 s. Nothing but the slot's age changed.
+    expect(nextPost(quote(100, 0.95, 1_011), slot, 1_011, cfg)).toEqual({
+      post: false, reason: "confidence 0.95% above the 0.80% limit", confidencePct: 0.95, limitPct: 0.8,
+    });
+    expect(nextPost(quote(100, 0.75, 1_011), slot, 1_011, cfg)).toMatchObject({ post: true, confidence: 750_000n, confidencePct: 0.75, limitPct: 0.8 });
+    expect(nextPost(quote(100, 0.8, 1_011), slot, 1_011, cfg).post).toBe(true);
+    expect(nextPost(quote(100, 0.800001, 1_011), slot, 1_011, cfg)).toMatchObject({ post: false, reason: "confidence 0.81% above the 0.80% limit" });
+    // Once that post lands the slot is fresh, and 0.95% is posted again. A slot never posted starts stale.
+    const resumed = board(100_000_000n, 1_011).slots[0];
+    expect(nextPost(quote(100, 0.95, 1_012), resumed, 1_012, cfg).post).toBe(true);
+    const never = board(0n, 0).slots[0];
+    expect(nextPost(quote(100, 0.95, 1_012), never, 1_012, cfg)).toMatchObject({ post: false, limitPct: 0.8 });
+    expect(nextPost(quote(100, 0.75, 1_012), never, 1_012, cfg)).toMatchObject({ post: true, price: 100_000_000n });
+    expect([confidenceLimitBps(slot, 1_010), confidenceLimitBps(slot, 1_011), confidenceLimitBps(never, 1_012)]).toEqual([100n, 80n, 80n]);
+  });
+
+  it("measures the confidence against the lower of the quote and the stepped price", () => {
+    // Stepping up to 100.6 from a quote of 150 with 1.2 of confidence: 0.8% of the quote, 1.19% of the post. The program would refuse it.
+    const up = nextPost(quote(150, 1.2), slot, 1_001, cfg);
+    expect(up).toEqual({ post: false, reason: "confidence 1.20% above the 1.00% limit", confidencePct: 1.2, limitPct: 1 });
+    expect(accepted(100_600_000n, 1_001, 1_200_000n)).toBe(false);
+    // Stepping down to 99.4 from a quote of 50 with 0.6: the program would take it, but it is 1.2% of the quote.
+    expect(nextPost(quote(50, 0.6), slot, 1_001, cfg)).toMatchObject({ post: false, reason: "confidence 1.20% above the 1.00% limit" });
+    expect(nextPost(quote(50, 0.5), slot, 1_001, cfg)).toMatchObject({ post: true, price: 99_400_000n, confidence: 500_000n, clamped: true, confidencePct: 1 });
   });
 
   it("steps toward a far price by exactly the program's move cap, both ways", () => {
@@ -336,6 +396,24 @@ describe("reporter", () => {
     const d = nextPost({ price: 100, confidence: 0, asOf: 1_000, degraded: false }, slot, 1_000, cfg);
     expect(d.post && d.publishTime).toBe(1_001);
     expect(nextPost({ price: 100, confidence: 0, asOf: 997, degraded: false }, board(100_000_000n, 1_002).slots[0], 997, cfg))
-      .toEqual({ post: false, reason: "last post is ahead of the clock" });
+      .toMatchObject({ post: false, reason: "last post is ahead of the clock" });
+  });
+});
+
+describe("frozen accounts", () => {
+  it("lists owners with a position in a market whose slot is stale, and nobody else", () => {
+    const b = board(1_000n, 1_000);
+    b.slots[1] = { ...b.slots[1], publishTime: 900n }; // market 1 has not been posted for 110 s
+    const users = [
+      user(A, 0n, [{ market: 0, base: 2n }, { market: 1, base: -1n }]), // one stale position freezes the account
+      user(B, 0n, [{ market: 0, base: 2n }]),
+      user(C, 0n, [{ market: 1, base: 0n, openOrders: 2 }]), // orders only: health does not read the price
+      user(address("11111111111111111111111111111112"), 5n),
+    ];
+    expect(frozenAccounts(users, b, 1_010)).toEqual([A]);
+    expect(users.map((u) => health(u, b, 1_010).stale)).toEqual([true, false, false, false]);
+    // Eleven seconds after the last post everything held is stale.
+    expect(frozenAccounts(users, b, 1_011)).toEqual([A, B]);
+    expect(frozenAccounts(users, board(1_000n, 1_011), 1_011)).toEqual([]);
   });
 });

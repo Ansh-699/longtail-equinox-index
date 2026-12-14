@@ -279,8 +279,23 @@ export function fundingDue(market: Market, slot: PriceSlot, now: number, interva
 
 // ---- reporter (oracle.rs) --------------------------------------------
 
-/** `GET /v1/index/:symbol` as the index service promises it. */
-export type IndexQuote = { price: number; confidence: number; asOf: string | number; degraded: boolean };
+/**
+ * `GET /v1/index/:symbol` as the index service promises it. `confidence` is
+ * absolute, in the unit of `price`, and not capped. The fields after
+ * `degraded` are newer and may be absent; the keeper decides from `price`
+ * and `confidence` alone, so it runs against a service that lacks them.
+ */
+export type IndexQuote = {
+  price: number;
+  confidence: number;
+  asOf: string | number;
+  degraded: boolean;
+  confidencePct?: number;
+  confidenceBasis?: string;
+  sources?: number;
+  tradable?: boolean;
+  pauseReason?: string | null;
+};
 
 export type ReporterConfig = {
   /** Quote atoms per lot for a price of 1.0 (for example 1e6 for USDC and 1-unit lots). */
@@ -291,32 +306,81 @@ export type ReporterConfig = {
 
 const maxMoveBps = (elapsed: number) => Math.min(50 + 10 * Math.max(0, elapsed), 1_000);
 
-export type PostDecision =
-  | { post: false; reason: string }
-  | { post: true; price: bigint; confidence: bigint; publishTime: number; clamped: boolean };
+/** The program refuses a post whose confidence is above 1% of its price (`oracle.rs` `MAX_CONFIDENCE_DIVISOR`). */
+export const MAX_CONFIDENCE_BPS = 100n;
+/** A market whose slot has gone stale is posted again only at or under 0.8%, so one hovering at the limit does not flap. */
+export const RESUME_CONFIDENCE_BPS = 80n;
+
+/** A slot the program no longer trusts: older than its maximum price age (`risk.rs`). Never posted counts. */
+export const slotStale = (slot: PriceSlot, now: number) => now > Number(slot.publishTime) + MAX_PRICE_AGE_SECONDS;
 
 /**
- * What to post for a quote: converted to atoms, refused when degraded,
- * old or too wide (the program rejects confidence above 1%), and moved at
- * most as far as the program's move cap allows from the last post, so a
- * fast market is followed in steps instead of failing.
+ * The confidence limit for the next post to `slot`, in bps of the posted
+ * price: the program's 1% while the slot is fresh, 0.8% once it is stale.
+ * It reads only the slot, so it is the same after a restart.
+ */
+export const confidenceLimitBps = (slot: PriceSlot, now: number) => (slotStale(slot, now) ? RESUME_CONFIDENCE_BPS : MAX_CONFIDENCE_BPS);
+
+/** Confidence in bps of `price`, rounded up: it exceeds a limit exactly when `confidence > price * limit / 10,000` in whole atoms, the program's own comparison. */
+const confidenceBps = (confidence: bigint, price: bigint) => ceilDiv(confidence * BPS, price);
+const pct = (bps: bigint) => Number(bps) / 100;
+
+/**
+ * `confidencePct` is null when the quote has no usable price. Both are
+ * percent of the lower of the quote's price and the price the post would
+ * carry (they differ only while the move cap holds the post back).
+ */
+export type PostDecision =
+  | { post: false; reason: string; confidencePct: number | null; limitPct: number }
+  | { post: true; price: bigint; confidence: bigint; publishTime: number; clamped: boolean; confidencePct: number; limitPct: number };
+
+/**
+ * What to post for a quote: converted to atoms, refused when degraded or
+ * old, and moved at most as far as the program's move cap allows from the
+ * last post, so a fast market is followed in steps instead of failing. The
+ * confidence is posted as quoted or not at all: one above the limit (see
+ * `confidenceLimitBps`), measured against the quote's own price and against
+ * the price being posted as the program does, is refused, never reduced.
  */
 export function nextPost(quote: IndexQuote, slot: PriceSlot, now: number, config: ReporterConfig): PostDecision {
-  if (quote.degraded) return { post: false, reason: "index degraded" };
+  const limitBps = confidenceLimitBps(slot, now);
+  const limitPct = pct(limitBps);
+  const quoted = quote.price > 0 ? BigInt(Math.round(quote.price * config.scale)) : 0n;
+  let price = quoted;
+  const confidence = quote.confidence >= 0 ? BigInt(Math.round(quote.confidence * config.scale)) : -1n;
+  // The program compares the confidence with the price posted; the quote must also pass on its own price.
+  const width = () => (quoted > 0n && confidence >= 0n ? confidenceBps(confidence, price < quoted ? price : quoted) : null);
+  const refuse = (reason: string): PostDecision => {
+    const bps = width();
+    return { post: false, reason, confidencePct: bps === null ? null : pct(bps), limitPct };
+  };
+  if (quote.degraded) return refuse("index degraded");
   const asOf = typeof quote.asOf === "number" ? quote.asOf : Date.parse(quote.asOf) / 1000;
-  if (!Number.isFinite(asOf) || now - asOf > config.maxQuoteAgeSeconds) return { post: false, reason: "quote stale" };
-  if (!(quote.price > 0)) return { post: false, reason: "no price" };
-  let price = BigInt(Math.round(quote.price * config.scale));
-  const confidence = BigInt(Math.round(quote.confidence * config.scale));
-  if (price <= 0n) return { post: false, reason: "no price" };
-  if (confidence > price / 100n) return { post: false, reason: "confidence above 1%" };
+  if (!Number.isFinite(asOf) || now - asOf > config.maxQuoteAgeSeconds) return refuse("quote stale");
+  if (price <= 0n) return refuse("no price");
+  if (confidence < 0n) return refuse("no confidence");
   const publishTime = Math.max(now, Number(slot.publishTime) + 1);
-  if (publishTime > now + 2) return { post: false, reason: "last post is ahead of the clock" };
+  if (publishTime > now + 2) return refuse("last post is ahead of the clock");
   let clamped = false;
   if (slot.price > 0n) {
     const limit = (slot.price * BigInt(maxMoveBps(publishTime - Number(slot.publishTime)))) / BPS;
     if (price > slot.price + limit) [price, clamped] = [slot.price + limit, true];
     if (price < slot.price - limit) [price, clamped] = [slot.price - limit, true];
   }
-  return { post: true, price, confidence: confidence > price / 100n ? price / 100n : confidence, publishTime, clamped };
+  // A step toward a far price carries the quote's full confidence, so the lower of the two prices decides.
+  const bps = confidenceBps(confidence, price < quoted ? price : quoted);
+  if (bps > limitBps) return refuse(`confidence ${pct(bps).toFixed(2)}% above the ${limitPct.toFixed(2)}% limit`);
+  return { post: true, price, confidence, publishTime, clamped, confidencePct: pct(bps), limitPct };
+}
+
+/**
+ * Owners holding a position in a market whose slot is stale. The program
+ * counts such an account's health as stale (`risk.rs`), which refuses its
+ * withdrawals and its liquidation in every market until the slot is posted
+ * again.
+ */
+export function frozenAccounts(users: UserAccount[], board: PriceBoard, now: number): Address[] {
+  return users
+    .filter((u) => u.positions.some((p) => p.market !== NO_MARKET && p.base !== 0n && slotStale(board.slots[p.market], now)))
+    .map((u) => u.owner);
 }

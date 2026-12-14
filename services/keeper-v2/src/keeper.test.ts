@@ -41,7 +41,10 @@ describe("status", () => {
  * `statusErr` is the error of every transaction, or one per transaction in
  * the order sent; `accounts` and `lamports` answer the reads.
  */
-function fakeRpc(statusErr: unknown = null, extra: { accounts?: Map<Address, Uint8Array>; lamports?: bigint; refuse?: () => unknown } = {}) {
+function fakeRpc(
+  statusErr: unknown = null,
+  extra: { accounts?: Map<Address, Uint8Array>; lamports?: bigint; refuse?: () => unknown; users?: Uint8Array[] } = {},
+) {
   const sent: string[] = [];
   const options: Record<string, unknown>[] = [];
   const call = <T>(value: T) => ({ send: async () => value });
@@ -59,6 +62,7 @@ function fakeRpc(statusErr: unknown = null, extra: { accounts?: Map<Address, Uin
     getSignatureStatuses: () =>
       call({ value: [{ err: Array.isArray(statusErr) ? statusErr[sent.length - 1] : statusErr, confirmationStatus: "confirmed" }] }),
     getBalance: () => call({ value: extra.lamports ?? 0n }),
+    getProgramAccounts: () => call((extra.users ?? []).map((bytes) => ({ account: { data: [Buffer.from(bytes).toString("base64"), "base64"] } }))),
     getMultipleAccounts: (addresses: Address[]) =>
       call({
         value: addresses.map((a) => {
@@ -70,11 +74,17 @@ function fakeRpc(statusErr: unknown = null, extra: { accounts?: Map<Address, Uin
   return { rpc, sent, options };
 }
 
-/** The account addresses of the transaction's only instruction. */
+const messageOf = (wire: string) =>
+  getCompiledTransactionMessageDecoder().decode(getTransactionDecoder().decode(getBase64Encoder().encode(wire)).messageBytes);
+
+/** The account addresses of the transaction's first instruction. */
 function accountsOf(wire: string): Address[] {
-  const message = getCompiledTransactionMessageDecoder().decode(getTransactionDecoder().decode(getBase64Encoder().encode(wire)).messageBytes);
+  const message = messageOf(wire);
   return message.instructions[0].accountIndices!.map((i) => message.staticAccounts[i]);
 }
+
+/** The data of the transaction's first instruction. */
+const dataOf = (wire: string) => new Uint8Array(messageOf(wire).instructions[0].data!);
 
 const unused = async () => { throw new Error("unused"); };
 
@@ -277,7 +287,8 @@ describe("status report", () => {
     });
     // 493,265,600 / 28,000,000 a day.
     expect(report.payer?.runwayDays).toBe(17.62);
-    expect(Object.keys(report)).toEqual(["startedAt", "uptimeSeconds", "healthy", "jobs", "payer", "checkpoint", "keeperL1", "markets"]);
+    expect(Object.keys(report)).toEqual(["startedAt", "uptimeSeconds", "healthy", "jobs", "payer", "checkpoint", "keeperL1", "markets", "frozenAccounts"]);
+    expect(report.frozenAccounts).toBeNull(); // no tick yet
   });
 
   it("is unhealthy when the payer is low, the budget blocks a waiting withdrawal, or the Solana wallet is low", async () => {
@@ -302,7 +313,9 @@ describe("status report", () => {
     const keeper = await build();
     keeper.status.landed("postPrice", "sig1", 1_590);
     keeper.status.failed("liquidate", "secret detail from an RPC");
-    keeper.markets.set("OPENAI", { posting: false, reason: "confidence above 1%" });
+    keeper.markets.set("OPENAI", { posting: false, reason: "confidence 12.40% above the 1.00% limit", confidencePct: 12.4, limitPct: 1, publishTime: 1_500 });
+    keeper.markets.set("TSLA", { posting: false, reason: "index unreachable", confidencePct: null, limitPct: 0.8, publishTime: 0 });
+    keeper.frozen = [keeper.signer.address];
     keeper.keeperL1 = { address: keeper.signer.address, lamports: 100_000_000, low: false };
     const full = keeper.report(1_600);
     const open = publicStatus(full);
@@ -312,7 +325,112 @@ describe("status report", () => {
       liquidate: { ageSeconds: null, landed: 0, failed: 1, lastSignature: null },
     });
     expect(JSON.stringify(open)).not.toContain("secret");
-    expect(open.markets).toEqual({ OPENAI: { posting: false, reason: "confidence above 1%" } });
+    expect(open.markets).toEqual({
+      OPENAI: { posting: false, reason: "confidence 12.40% above the 1.00% limit", confidencePct: 12.4, limitPct: 1, slotAgeSeconds: 100 },
+      TSLA: { posting: false, reason: "index unreachable", confidencePct: null, limitPct: 0.8, slotAgeSeconds: null },
+    });
+    expect(full.markets).toEqual(open.markets);
+    // Who is frozen is the operator's to see.
+    expect(full.frozenAccounts).toEqual({ count: 1, owners: [keeper.signer.address] });
+    expect(open).not.toHaveProperty("frozenAccounts");
     expect(open).toMatchObject({ healthy: true, checkpoint: full.checkpoint, payer: full.payer, keeperL1: full.keeperL1 });
+  });
+});
+
+describe("price posts", () => {
+  // The fixture's board: market 0 last posted 930,000 (93.00 at this scale) at 1,000,016, and alice is long 5 lots of it.
+  const POSTED = 1_000_016;
+  const alice = v2.decodeUserAccount(sample("user"));
+  const config = { ...configFromEnv({ INDEX_URL: "http://index", MARKETS_JSON: '[{"index":0,"symbol":"OPENAI","scale":10000,"maxQuoteAgeSeconds":5}]' }, []), send: true };
+  let log: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    log = vi.spyOn(console, "log").mockImplementation(() => {});
+    vi.useFakeTimers({ toFake: ["Date"] });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+  const lines = () => log.mock.calls.map((call: unknown[]) => call[0]);
+
+  /** A keeper on the fixture's rollup accounts at `at`, with a checkpoint just finished, quoting `confidence` around 93. */
+  async function keeperAt(at: number, confidence: number, overrides = {}) {
+    vi.setSystemTime(at * 1_000);
+    const checkpoint = sample("checkpoint");
+    checkpoint[fixture.layouts.Checkpoint.fields.in_progress] = 0;
+    new DataView(checkpoint.buffer).setBigInt64(fixture.layouts.Checkpoint.fields.finished_at, BigInt(at), true);
+    const accounts = new Map<Address, Uint8Array>([
+      [await v2.exchangePda(), sample("exchange")],
+      [await v2.priceBoardPda(), sample("priceBoard")],
+      [await v2.checkpointPda(), checkpoint],
+      [await v2.marketPda(0), sample("market")],
+      [await v2.ringPda(0), sample("ring")],
+    ]);
+    const rollup = fakeRpc(null, { accounts, users: [sample("user")] });
+    const fetchQuote = async () => ({ price: 93, confidence, asOf: at, degraded: false });
+    const keeper = new Keeper({ ...config, ...overrides }, rollup.rpc as never, await generateKeyPairSigner(), fetchQuote);
+    return { keeper, rollup };
+  }
+  const posted = (wire: string) => {
+    const data = new DataView(dataOf(wire).buffer);
+    return { opcode: data.getUint8(0), price: data.getBigInt64(1, true), confidence: data.getBigUint64(9, true), publishTime: data.getBigInt64(17, true) };
+  };
+
+  it("refuses a 12% spread with the sentence and posts nothing", async () => {
+    const { keeper, rollup } = await keeperAt(POSTED + 4, 11.16);
+    await keeper.tick();
+    await keeper.tick();
+    expect(rollup.sent).toEqual([]);
+    const report = keeper.report();
+    expect(report.markets).toEqual({
+      OPENAI: { posting: false, reason: "confidence 12.00% above the 1.00% limit", confidencePct: 12, limitPct: 1, slotAgeSeconds: 4 },
+    });
+    expect(report.jobs.postPrice).toBeUndefined();
+    expect(report.healthy).toBe(false); // the price job has not landed
+    expect(report.frozenAccounts).toEqual({ count: 0, owners: [] });
+    // Said once, not on every tick.
+    expect(lines()).toEqual(["OPENAI: not posting: confidence 12.00% above the 1.00% limit (limit 1.00%, slot 4 s old)"]);
+  });
+
+  it("posts 0.95% as quoted while the slot is fresh", async () => {
+    const { keeper, rollup } = await keeperAt(POSTED + 4, 0.8835);
+    await keeper.tick();
+    expect(rollup.sent).toHaveLength(1);
+    expect(posted(rollup.sent[0])).toEqual({ opcode: v2.OPCODE.postPrice, price: 930_000n, confidence: 8_835n, publishTime: BigInt(POSTED + 4) });
+    expect(keeper.report().markets).toEqual({ OPENAI: { posting: true, reason: null, confidencePct: 0.95, limitPct: 1, slotAgeSeconds: 0 } });
+    expect(lines()).toEqual(["OPENAI: posting (confidence 0.95%, limit 1.00%, slot 4 s old)"]);
+  });
+
+  it("refuses 0.95% once the slot is stale, shows who that freezes, and resumes at 0.75%", async () => {
+    const stale = await keeperAt(POSTED + 14, 0.8835);
+    await stale.keeper.tick();
+    expect(stale.rollup.sent).toEqual([]);
+    const report = stale.keeper.report();
+    expect(report.markets).toEqual({
+      OPENAI: { posting: false, reason: "confidence 0.95% above the 0.80% limit", confidencePct: 0.95, limitPct: 0.8, slotAgeSeconds: 14 },
+    });
+    expect(report.frozenAccounts).toEqual({ count: 1, owners: [alice.owner] });
+    expect(lines()).toEqual(["OPENAI: not posting: confidence 0.95% above the 0.80% limit (limit 0.80%, slot stale, 14 s old)"]);
+
+    const resumed = await keeperAt(POSTED + 14, 0.6975);
+    await resumed.keeper.tick();
+    expect(resumed.rollup.sent).toHaveLength(1);
+    expect(posted(resumed.rollup.sent[0])).toMatchObject({ opcode: v2.OPCODE.postPrice, price: 930_000n, confidence: 6_975n });
+    expect(resumed.keeper.report().markets.OPENAI).toMatchObject({ posting: true, reason: null, confidencePct: 0.75, limitPct: 0.8 });
+  });
+
+  it("says what it would post in a dry run, and reports an index it cannot reach", async () => {
+    const dry = await keeperAt(POSTED + 4, 0.465, { send: false });
+    await dry.keeper.tick();
+    expect(dry.rollup.sent).toEqual([]);
+    expect(dry.keeper.report().markets.OPENAI).toEqual({ posting: false, reason: "dry run", confidencePct: 0.5, limitPct: 1, slotAgeSeconds: 4 });
+    expect(lines()).toContain("OPENAI: would post 930000 (confidence 0.50%, limit 1.00%, slot 4 s old)");
+
+    const { keeper, rollup } = await keeperAt(POSTED + 4, 0);
+    const down = new Keeper(keeper.config, rollup.rpc as never, keeper.signer, async () => { throw new Error("ECONNREFUSED 10.0.0.1"); });
+    await down.tick();
+    expect(down.report().markets.OPENAI).toEqual({ posting: false, reason: "index unreachable", confidencePct: null, limitPct: 1, slotAgeSeconds: 4 });
+    expect(JSON.stringify(publicStatus(down.report()))).not.toContain("ECONNREFUSED");
   });
 });

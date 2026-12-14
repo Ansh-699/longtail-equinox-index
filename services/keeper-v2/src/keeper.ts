@@ -35,6 +35,8 @@ import {
   checkpointDecision,
   checkpointEstimate,
   checkpointUsers,
+  confidenceLimitBps,
+  frozenAccounts,
   fundingDue,
   liquidationCandidates,
   makersToConsume,
@@ -43,6 +45,7 @@ import {
   payoutBackoffSeconds,
   payoutDecision,
   retryWithoutLp,
+  slotStale,
   withdrawalsWaiting,
   type IndexQuote,
   type ReporterConfig,
@@ -161,6 +164,15 @@ export function checkpointBudget(s: Awaited<ReturnType<typeof snapshot>>) {
   return { lamports: String(s.payerLamports), required: String(required), low: s.payerLamports < required };
 }
 
+export type MarketView = {
+  posting: boolean;
+  reason: string | null;
+  confidencePct: number | null;
+  limitPct: number;
+  /** Publish time of the board slot, 0 when it has never been posted. */
+  publishTime: number;
+};
+
 export type CheckpointView = { finishedAt: number; usersDue: number; estimateLamports: bigint; withdrawalsWaiting: number };
 
 export class Keeper {
@@ -169,8 +181,16 @@ export class Keeper {
   checkpoint: CheckpointView | null = null;
   /** The keeper's own Solana balance, read by the payout loop. */
   keeperL1: { address: Address; lamports: number; low: boolean } | null = null;
-  /** Per configured market: whether the last tick posted its price, and why not. */
-  readonly markets = new Map<string, { posting: boolean; reason: string | null }>();
+  /**
+   * Per configured market: whether the last tick posted its price, the
+   * refusal sentence when it did not, the quote's confidence and the limit
+   * it was held to (percent of price), and the slot's publish time.
+   */
+  readonly markets = new Map<string, MarketView>();
+  /** Owners whose account is frozen by a position in a market with a stale slot, as of the last tick. */
+  frozen: Address[] | null = null;
+  /** The last line logged per market, numbers left out: a market is logged when what happens to it changes. */
+  private logged = new Map<string, string>();
   readonly status = new Status(now());
   private failedLiquidations = new Map<Address, number>();
   /** Owners of the user accounts the rollup held at the last tick: whom the payout loop looks at. */
@@ -269,6 +289,14 @@ export class Keeper {
     return sent.ok;
   }
 
+  /** Logs `line` unless the market's last line said the same apart from its numbers. */
+  private note(symbol: string, line: string) {
+    const kind = line.replace(/\d+(\.\d+)?/g, "#");
+    if (this.logged.get(symbol) === kind) return;
+    this.logged.set(symbol, kind);
+    console.log(line);
+  }
+
   /** Counts a checkpoint against the daily budget once, by its pending id. */
   private recordSpend(pendingId: bigint, at: number, lamports: bigint) {
     const id = String(pendingId);
@@ -280,6 +308,8 @@ export class Keeper {
     this.payer = this.config.rollup ? checkpointBudget(s) : null;
     const t = now();
     this.owners = s.users.map((u) => u.owner);
+    // From the board as this tick read it: a slot it goes on to resume shows as fresh one tick later.
+    this.frozen = frozenAccounts(s.users, s.board, t);
     const due = checkpointUsers(s.exchange, s.users, s.checkpoint.inProgress ? s.checkpoint.pendingId : -1n);
     const estimate = checkpointEstimate(due.length, s.indexes.length);
     this.checkpoint = {
@@ -294,28 +324,48 @@ export class Keeper {
       return [await v2.ix.consumeEvents({ index: s.indexes[position], max: 8, makers: makersToConsume(ring, 8) })];
     };
 
-    // Prices first: everything else reads them.
+    // Prices first: everything else reads them. A market that is not posted goes stale after
+    // 10 s; the program then makes it reduce-only and its holders' accounts wait.
     if (this.config.indexUrl) {
       for (const m of this.config.markets) {
+        const slot = s.board.slots[m.index];
+        const seen = { confidencePct: null as number | null, limitPct: Number(confidenceLimitBps(slot, t)) / 100, publishTime: Number(slot.publishTime) };
+        const age = seen.publishTime === 0 ? "slot never posted" : `slot ${slotStale(slot, t) ? "stale, " : ""}${t - seen.publishTime} s old`;
+        const refused = (reason: string, view = seen) => {
+          this.markets.set(m.symbol, { posting: false, reason, ...view });
+          this.note(m.symbol, `${m.symbol}: not posting: ${reason} (limit ${view.limitPct.toFixed(2)}%, ${age})`);
+        };
         let quote: IndexQuote;
         try {
           quote = await this.fetchQuote(m.symbol);
         } catch (error) {
           this.status.failed("postPrice", String(error));
-          this.markets.set(m.symbol, { posting: false, reason: "index unreachable" });
+          refused("index unreachable");
           continue;
         }
         try {
-          const decision = nextPost(quote, s.board.slots[m.index], t, m);
+          const decision = nextPost(quote, slot, t, m);
+          const view = { ...seen, confidencePct: decision.confidencePct, limitPct: decision.limitPct };
           if (!decision.post) {
-            this.markets.set(m.symbol, { posting: false, reason: decision.reason });
+            refused(decision.reason, view);
             continue;
           }
-          const posted = await this.submit("postPrice", [await v2.ix.postPrice({ reporter: this.signer.address, index: m.index, ...decision })]);
-          this.markets.set(m.symbol, posted ? { posting: true, reason: null } : { posting: false, reason: this.config.send ? "post failed" : "dry run" });
+          const width = `confidence ${decision.confidencePct.toFixed(2)}%, limit ${decision.limitPct.toFixed(2)}%, ${age}`;
+          if (!this.config.send) {
+            this.note(m.symbol, `${m.symbol}: would post ${decision.price} (${width})`);
+            this.markets.set(m.symbol, { posting: false, reason: "dry run", ...view });
+            continue;
+          }
+          const { price, confidence, publishTime } = decision;
+          if (await this.submit("postPrice", [await v2.ix.postPrice({ reporter: this.signer.address, index: m.index, price, confidence, publishTime })])) {
+            this.markets.set(m.symbol, { posting: true, reason: null, ...view, publishTime });
+            this.note(m.symbol, `${m.symbol}: posting (${width})`);
+          } else {
+            refused("post failed", view);
+          }
         } catch (error) {
           this.status.failed("postPrice", String(error));
-          this.markets.set(m.symbol, { posting: false, reason: "post failed" });
+          refused("post failed");
         }
       }
     }
@@ -430,7 +480,11 @@ export class Keeper {
     };
     const healthy =
       base.healthy && !payer?.low && !(checkpoint?.budgetBlocked && checkpoint.withdrawalsWaiting > 0) && !this.keeperL1?.low;
-    return { ...base, healthy, payer, checkpoint, keeperL1: this.keeperL1, markets: Object.fromEntries(this.markets) };
+    const markets = Object.fromEntries(
+      [...this.markets].map(([symbol, { publishTime, ...m }]) => [symbol, { ...m, slotAgeSeconds: publishTime > 0 ? t - publishTime : null }]),
+    );
+    const frozenAccounts = this.frozen && { count: this.frozen.length, owners: this.frozen.slice(0, 20) };
+    return { ...base, healthy, payer, checkpoint, keeperL1: this.keeperL1, markets, frozenAccounts };
   }
 }
 
