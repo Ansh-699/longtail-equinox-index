@@ -20,7 +20,6 @@
   <a href="https://equinox.ansht.in/index?symbol=SPACEX&amp;inject=spacex-bstocks-tokenized-stock:1.45">Replay an outlier <sup>↗</sup></a> ·
   <a href="services/index/README.md">Pricing method <sup>→</sup></a> ·
   <a href="docs/v2/architecture.md">Architecture <sup>→</sup></a> ·
-  <a href="https://youtu.be/QnaHSmG_bPk"><b>Demo video</b> <sup>↗</sup></a> ·
   <a href="docs/v2/README.md"><b>Docs</b> <sup>→</sup></a> ·
   <a href="https://equinox.ansht.in/docs">Docs on the site <sup>↗</sup></a> ·
   <a href="#how-it-works-in-short">How it works <sup>↓</sup></a>
