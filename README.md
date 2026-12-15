@@ -310,8 +310,10 @@ Requires Node **24.10+** and npm **11.19+**.
 
 ```bash
 npm install
-npm run dev          # http://localhost:3000, the terminal is at /v2
+npm run dev
 ```
+
+`npm run dev` serves <http://localhost:3000>, and the terminal is at `/v2`.
 
 Local development talks to the devnet deployment. It starts no validator
 and no rollup. The `/v2` terminal needs no configuration: its endpoints
@@ -322,9 +324,12 @@ The index service has no dependencies to install:
 
 ```bash
 cd services/index
-node src/server.ts                  # http://127.0.0.1:8787, keyless CoinGecko
-npm run demo                        # offline replay with invented quotes
+node src/server.ts
+npm run demo
 ```
+
+`node src/server.ts` serves <http://127.0.0.1:8787> and uses CoinGecko
+without a key. `npm run demo` runs an offline replay with invented quotes.
 
 ### `.env.example`
 
@@ -344,11 +349,16 @@ npm run demo                        # offline replay with invented quotes
 
 ### Commands
 
+- `npm run dev` starts the Next.js development server.
+- `npm run lint` runs ESLint.
+- `npm test` runs the unit tests of the frontend, the clients and the keeper.
+- `npm run check:secrets` scans tracked files and bundles for secret patterns.
+
 ```bash
-npm run dev              # Next.js development server
-npm run lint             # ESLint
-npm test                 # unit tests (frontend, clients, keeper)
-npm run check:secrets    # scan tracked files and bundles for secret patterns
+npm run dev
+npm run lint
+npm test
+npm run check:secrets
 ```
 
 | Check | Command |
