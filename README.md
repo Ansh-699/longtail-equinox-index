@@ -19,7 +19,15 @@
   <a href="https://equinox.ansht.in"><b>Open the index</b> <sup>↗</sup></a> ·
   <a href="https://equinox.ansht.in/index?symbol=SPACEX&amp;inject=spacex-bstocks-tokenized-stock:1.45">Replay an outlier <sup>↗</sup></a> ·
   <a href="services/index/README.md">Pricing method <sup>→</sup></a> ·
-  <a href="docs/v2/architecture.md">Architecture <sup>→</sup></a>
+  <a href="docs/v2/architecture.md">Architecture <sup>→</sup></a> ·
+  <a href="https://youtu.be/QnaHSmG_bPk"><b>Demo video</b> <sup>↗</sup></a> ·
+  <a href="docs/v2/README.md"><b>Docs</b> <sup>→</sup></a> ·
+  <a href="https://equinox.ansht.in/docs">Docs on the site <sup>↗</sup></a> ·
+  <a href="#how-it-works-in-short">How it works <sup>↓</sup></a>
+</p>
+
+<p align="center">
+  <img src="docs/v2/media/banner.jpg" alt="Equinox: one price for SpaceX" width="860">
 </p>
 
 <p align="center">
@@ -38,6 +46,54 @@ than a cap.
 Everything in this entry runs on Solana devnet with test tokens that have
 no value. One page of the older v1 exchange, `/launch/mainnet`, is a real
 mainnet launchpad. It is not part of the entry and no page links to it.
+
+## How it works, in short
+
+1. **Index.** The index service polls CoinGecko's `/simple/price` for 25 issuer tokens, weights each by its 24 hour volume, drops stale and outlying quotes, and publishes one price per company with a confidence: the gap between the index and the furthest issuer it used.
+2. **Post.** keeper-v2 posts the index to a price board in the MagicBlock rollup. Above 1% confidence the program refuses the price, and that market takes no new positions.
+3. **Fund.** A trader takes test USDC from the faucet, then opens an account and deposits into the vault of the equinox-v2 program on Solana devnet.
+4. **Trade.** Orders match on a book in the rollup. One approval turns on one-click trading with a session key that cannot withdraw, and required margin rises with confidence, from 10% at zero to 100% at 1%.
+5. **Settle.** Checkpoints commit accounts, markets and the board back to Solana, and withdrawals are paid there.
+
+```mermaid
+flowchart TB
+  WAL["Trader wallet"]
+  TERM["/v2 terminal"]
+  DASHB["Dashboard and docs"]
+  subgraph CF["Cloudflare Workers"]
+    SITE["equinox"]
+    MAPI["stockstream-market-api"]
+    DASH["longtail-equinox"]
+  end
+  CG["CoinGecko API"]
+  subgraph VM["Azure VM, Singapore"]
+    IDX["Index service"]
+    KEEP["keeper-v2"]
+    BOTS["Quote bot and flow bot"]
+  end
+  subgraph ER["MagicBlock rollup devnet-as"]
+    BOARD["Price board"]
+    BOOK["Markets, books, accounts"]
+  end
+  subgraph L1["Solana devnet"]
+    PROG["equinox-v2 and the vault"]
+  end
+  WAL -- "connects" --> TERM
+  TERM -- "pages" --> SITE
+  TERM -- "test funds" --> MAPI
+  DASHB -- "pages" --> DASH
+  DASH -- "/v1/index" --> IDX
+  CG -- "/simple/price" --> IDX
+  IDX -- "index quote" --> KEEP
+  KEEP -- "PostPrice" --> BOARD
+  KEEP -- "fills, funding, checkpoints" --> BOOK
+  BOTS -- "test orders" --> BOOK
+  WAL -- "orders, withdrawals" --> BOOK
+  WAL -- "account, deposit, session" --> PROG
+  BOOK -- "commits, payouts" --> PROG
+```
+
+More diagrams, covering the user journey, the data path, the program and the deployment, are in [the docs hub](docs/v2/README.md) and on the site at https://equinox.ansht.in/docs.
 
 ## What a trader can do today
 
