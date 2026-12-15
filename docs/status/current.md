@@ -5,24 +5,28 @@ The state of the devnet deployment. The v2 design is in
 [`docs/architecture.md`](../architecture.md). Earlier status history lives in
 git (`git log -- docs/status`).
 
-## Deployed state (14 Dec 2026, 18:41 UTC)
+## Deployed state (14 Dec 2026, 23:25 UTC)
 
 This block is the only part of this file that says what is running today.
-The sections after it are dated records. Replace this block whole when the
-deployment changes.
+The sections after it are dated records. It is replaced whole when the
+deployment changes. Every time in it is on 14 Dec 2026 unless it names
+another day.
 
 The 14 Dec changes (`0e1630e`, `799b9f2`, `22583c5`) were rolled out on
 14 Dec 2026 between 14:02 and 14:25 UTC. The site was deployed a second
-time at about 15:17 UTC, from `b7fd6c9`, and a third time at 18:21 UTC,
-from `2b33935`, which holds the fixes for that afternoon's audit. The
-index dashboard and the docs site were deployed at 18:23 UTC. The steps
+time at about 15:17 UTC, from `b7fd6c9`, a third time at 18:21 UTC, from
+`2b33935`, which holds the fixes for that afternoon's audit, and a fourth
+time at 23:07 UTC, from `de685a3`: one page in the navigation, a payout
+sentence that says what the program does, the weekday on the one-click
+line, and test USDC amounts without a dollar sign. The index dashboard
+and the docs site were deployed at 18:23 UTC and not since. The steps
 and the rollback commands are in [`docs/v2/runbook.md`](../v2/runbook.md),
 "Deployed state" and "Roll out the 14 Dec changes". Program
 `CyMyBKkjLAxMQ83keByHf1K8WFWf8DvR2qLmFKCjuyNZ`, four markets.
 
 | Piece | Runs | Rollback |
 | --- | --- | --- |
-| Site, Worker `equinox` | version `d6c3b845-013c-49b6-a78a-fb94678c7d4f`, built from `2b33935`, deployed at 18:21 UTC | version `95842fcf-e851-4439-9f6c-2e821b1a2083` (built from `b7fd6c9`) |
+| Site, Worker `equinox` | version `ac558ab2-6c39-4527-bd6e-dea39de0bb66`, built from `de685a3`, deployed at 23:07 UTC | version `d6c3b845-013c-49b6-a78a-fb94678c7d4f` (built from `2b33935`) |
 | Market API, Worker `stockstream-market-api` | version `d216a102-df6a-4a18-abd8-6b05585a9460`, deployed with `--var V1_JOBS:on` | version `f8350e06-e921-4671-b84d-8132a2604b56` |
 | Index dashboard, Worker `longtail-equinox` | version `75b63002-4066-490b-8769-56a64796b067`, deployed at 18:23 UTC | version `5eb05465-540f-47e6-b639-044694487e46` (from `799b9f2`) |
 | Docs site, Worker `equinox-docs` | version `4b106495-1455-472c-9108-61fa0abc6564`, deployed at 18:23 UTC | the version before it is not in the operator's record |
@@ -38,109 +42,142 @@ Solana devnet, each at the time it names.
 - **OpenAI is closed to new positions.** `SetMarket` put it in reduce-only
   mode at 14:02:05 UTC (rollup transaction
   `52MWsbGoAfUrHix1cE1HZYmuDsvpiwEEEmHdnUMq9zbsGht9Pqjtb4VxhCDipx8X3jUjC5M7A5ksqSgQwXLAxj7y`,
-  fee 0, signed by the admin). At 18:34 UTC
+  fee 0, signed by the admin). At 23:16 UTC
   `https://equinox.ansht.in/v1/index` gave OpenAI `tradable: false` and
-  "Issuers disagree by 26.4% (limit 1.0%)", and its board mode as
+  "Issuers disagree by 33.8% (limit 1.0%)", and its board mode as
   reduce-only. The keeper posts no OpenAI price. The board's slot was last
   posted at 14:08:28 UTC with a confidence of 0.900% and has been stale
   since. At 14:32 UTC open interest was 0 and no account held OpenAI, so
   the stale slot froze nobody, and the quote bot's last two OpenAI orders
   (18 lots each) still rested on the book. Nothing can fill them.
 - **Anthropic carries the single-source floor.** Its confidence was 0.5% of
-  the price on the index and on the board at 18:34 UTC, so its initial
+  the price on the index and on the board at 23:16 UTC, so its initial
   margin is 20% (5x) where it was 10%. Read at 14:32 UTC: eight accounts
   hold it, 480 lots (4.8 shares) long and 480 short: the quote bot (short
   480), the admin (long 200), one more test wallet (long 30) and five
   wallets left by aborted runs of `scripts/e2e/v2.mts` (long 50 each). Each
   had positive free collateral. The smallest was the quote bot's, 357.21
-  test USDC.
+  test USDC. At 23:19 UTC the terminal still showed an open interest of
+  4.80 shares.
 - **SpaceX and Tesla** are posted as before. Their board slots were 0 to
-  2 s old at each read, the last at 18:34 UTC. Their index
+  2 s old at each read, the last at 23:16 UTC. Their index
   confidence was 0.09% and 0.06% of the price at 14:22 UTC, 0.21% and 0.40%
   at 14:32 UTC, 0.80% and 0.44% at 14:38 UTC, 0.12% and 0.12% at 17:15
-  UTC, and 0.10% and 0.04% at 18:34 UTC. Above 1% the keeper stops posting
-  a market, as it did with OpenAI. At 14:32 UTC they had no open interest.
-- **Chart history starts at 14:08:29 UTC.** Restarting the index service
-  emptied its 24 hours of history, which the `/v2` chart, the home page
-  chart and both dashboards draw. It refills at one point a minute: 24
-  points at 14:32 UTC, 186 at 17:15 UTC, 264 at 18:34 UTC.
-- **Site, read at 18:34 UTC.** `/v2` loads the chunk
-  `v2-terminal-BnGEy4rK.js`, as it did again at 18:41 UTC. The items of
-  the afternoon's audit, as the live pages now read:
+  UTC, 0.10% and 0.04% at 18:34 UTC, and 0.08% and 0.17% at 23:16 UTC.
+  Above 1% the keeper stops posting a market, as it did with OpenAI. At
+  14:32 UTC they had no open interest.
+- **Chart history starts at 14:08:29 UTC on 14 Dec 2026.**
+  Restarting the index service emptied its 24 hours of history, which the
+  `/v2` chart, the home page chart and both dashboards draw. It refills at
+  one point a minute: 24 points at 14:32 UTC, 186 at 17:15 UTC, 264 at
+  18:34 UTC, 546 at 23:17 UTC. At 23:17 UTC
+  `https://equinox.ansht.in/v1/index/<symbol>/history` gave 14:08:29 UTC
+  as the first point of each of the four markets, with no gap longer than
+  150 s. The service drops a point once it is 24 hours old
+  (`MAX_HISTORY_AGE_S` in `services/index/src/server.ts`, the same at
+  `799b9f2`). So that first point leaves the history at 14:08 UTC on
+  15 Dec 2026, and a chart read later starts 24 hours before its reading.
+- **Site, read at 23:16 UTC.** `/v2` loads the chunk
+  `v2-terminal-DmvN9qGx.js`, as it did again at 23:25 UTC. `/`, `/v2`,
+  `/pre-ipo`, `/portfolio`, `/activity`, `/settings`, `/launch` and
+  `/trade` answered 200. What the fourth deployment changed, and the items
+  of the afternoon's audit, as the live pages now read:
+  - The navigation on `/v2` holds only "Trade" (`/v2`), and no "Pre-IPO"
+    or "Launch". A phone's menu adds "Settings" and "Docs". The market
+    header says "settles in test USDC". Read in headless Chrome, signed
+    out, at 23:19 to 23:20 UTC: at 1,280, 1,366 and 1,440 px the primary
+    navigation was the one link, and at 390 px the opened menu read
+    "Trade", "Settings", "Docs". `/pre-ipo` showed the same one link.
+  - The chunk holds "Paid in seconds when the last checkpoint and your
+    deposits since cover it, otherwise after the next checkpoint.", "To be
+    paid on Solana" and "Trading account · test USDC", each once, and
+    "After the next checkpoint" nowhere. The home page's card on
+    collateral ends "in seconds when the last checkpoint and your deposits
+    since cover it, otherwise after the next checkpoint." The card beside
+    it says "the issuers' tokens".
+  - Signed in, by the log of the 23:13 UTC journey: the wallet tile read
+    "1,000.00" and later "825.00", where the runs of 14:22 and 18:25 UTC
+    read "$1,000.00" and "$825.00". The journey waits for the payout note
+    to hold the new sentence, and it passed. It waits only for the first
+    words of "One-click trading on until", so the weekday on that line was
+    not read on the live site. The chunk holds its format: a short
+    weekday, then hour and minute.
   - The two "Equinox Index" links on `/v2` open
     `https://equinox.ansht.in/index?symbol=ANTHROPIC`, and the one on the
     home page opens `https://equinox.ansht.in/index`. Neither page names
     `api.ansht.in/index`.
   - `/v2` carries "Data by CoinGecko API" once, linked to
     `https://www.coingecko.com/en/api`, and no "Powered by CoinGecko". In
-    headless Chrome, signed out, at widths of 390, 1,280 and 1,366 px
-    (18:40 to 18:41 UTC) and 1,440 px (18:33 UTC), the credit sat on the
-    price line, whole and in view without scrolling, and the page did not
-    scroll sideways. On the home page at the same four widths the first
-    credit was in the first screen, 109 to 136 px from the top.
+    headless Chrome, signed out, at widths of 390, 1,280, 1,366 and 1,440
+    px (23:19 to 23:20 UTC), the credit sat on the price line, whole and
+    in view without scrolling, and the page did not scroll sideways. On
+    the home page at the same four widths the first credit was in the
+    first screen, 109 to 136 px from the top.
   - The stats strip is still cut at 1,280 px. Its last item, "Price
     source", showed its value "Equinox Index" in full at 1,366 and 1,440
     px, and as "Equinox Ind" against the "v2 · devnet" chip at 1,280 px.
-    The audit noted the cut and `2b33935` left the strip as it was.
+    The audit noted the cut, and neither `2b33935` nor `de685a3` changed
+    the strip.
   - "Docs" opens `https://github.com/Ansh-699/longtail-equinox-index#readme`
     and "How v2 works" opens that repository's `docs/v2/architecture.md`.
     Neither `/v2` nor the home page names the v1 docs site or
     `github.com/Ansh-699/Equinox`.
   - The header's Explorer icon on `/v2` opens the v2 program
     `CyMyBKkjLAxMQ83keByHf1K8WFWf8DvR2qLmFKCjuyNZ`.
-  - The navigation on `/v2` holds "Trade" (`/v2`) and "Pre-IPO", and no
-    "Launch". The market header says "settles in test USDC".
   - `/launch`, `/trade`, `/pre-ipo`, `/portfolio`, `/activity` and
     `/settings` carry "v1 is retired on devnet". `/launch` has no link to
     `/launch/mainnet`. The home page has 8 links to `/v2`, none to
     `/trade`, and one to `/launch`, its footer's "Launchpad (v1, retired)".
   - The bundle holds the 24-hour rule for a shown board price (chunk
-    `use-v2-5tzMHAcR.js`, read at 18:36 UTC). No board post is 24 hours old
+    `use-v2-CIzmhXtA.js`, read at 23:20 UTC). No board post is 24 hours old
     yet, so the rule has not been seen at work on the live pages. OpenAI's
     post of 14:08:28 UTC is 24 hours old at 14:08 UTC on 15 Dec 2026 if the
     market stays closed.
-- **Dashboard, read at 18:41 UTC.** The page at
+- **Dashboard, read at 23:17 UTC.** The page at
   `https://equinox.ansht.in/index` is `services/index/public/index.html`
-  of `2b33935`, byte for byte (28,590 bytes). Its "v2 board price" card
-  prints "No current price" once the board's post is 24 hours old or
-  older. `GET /v1/index` still returns `board.price` at any age, with
-  `ageS` and `stale`.
-- **Docs site, read at 18:34 UTC.** `https://equinox-docs.ansht.workers.dev`
+  of `de685a3`, byte for byte (28,590 bytes). The file has not changed
+  since `2b33935`. Its "v2 board price" card prints "No current price"
+  once the board's post is 24 hours old or older. `GET /v1/index` still
+  returns `board.price` at any age, with `ageS` and `stale`. In headless
+  Chrome at 23:19 UTC the page for OpenAI read "Not tradable on /v2 now:
+  Issuers disagree by 33.8% (limit 1.0%)", and its board card "$804.35
+  posted 9 h ago by the keeper, past the 10 s limit".
+- **Docs site, read at 23:17 UTC.** `https://equinox-docs.ansht.workers.dev`
   says "This site documents Equinox v1" and "v1 is retired on devnet", and
   its "Open app" goes to `https://equinox.ansht.workers.dev/v2`.
-- **Faucet.** At 18:25:26 UTC the faucet key sent 0.015 SOL and minted
+- **Faucet.** At 23:13:35 UTC the faucet key sent 0.015 SOL and minted
   1,000 test USDC to the journey's new wallet in one Solana devnet
   transaction,
-  `w3XcbwrjAsNbSPPWwBSSGzx7N48NHCtHXLBcMZKfcLAqFJ1dtULvqPSjN4dGhJEubxt7do1goV9juhKiWReVY6N`.
-  It cost the key 15,759,475 lamports (read at 18:30 UTC): 15,000,000 to
+  `5w6MnRhak6pEBLGUeG7HBbd8cb3fXCyPBgMKrZhvLqatGW85j2FjVUkLxnBGUEiWDpm8FJB3khauzTjRD7Zaz3BA`.
+  It cost the key 15,759,475 lamports (read at 23:18 UTC): 15,000,000 to
   the wallet, 754,475 to one other account, which the runbook counts as
-  token-account rent, and a fee of 5,000. The claim of 14:21:20 UTC cost
-  the same.
+  token-account rent, and a fee of 5,000. The claims of 14:21:20 and
+  18:25:26 UTC cost the same.
 - **Rollup, read at 14:32 UTC:** the fee payer holds 493,253,600 lamports.
   The last checkpoint finished at 08:03:52 UTC. The quote bot rests one bid
   and one ask in each market (its OpenAI pair is from before the rollout),
   and four of the five abandoned wallets rest a bid in Anthropic. The
   rollup was not read again for this block, except through the index
   service's `board` field and for the journey's five transactions.
-- **Live journey on the present build** (`SITE=https://equinox.ansht.workers.dev/v2 node scripts/e2e/v2.mts`, new wallet [`DCKn3KrS…`](https://explorer.solana.com/address/DCKn3KrSeVzUeDJZk3uBPQeGYv6ZoJzB1bTF8BtRjy3W?cluster=devnet)): PASS at 18:25 UTC on 14 Dec 2026, in 45 seconds with 8 wallet prompts, by its log. The operator ran it after the 18:21 UTC deployment, and it was not run again for this block. The terminal read "Closed to new positions: issuers disagree by 26.1%" on OpenAI and "confidence ±0.50% · policy haircut, one issuer" on Anthropic. The [faucet sent 1,000 test USDC and 0.015 SOL](https://explorer.solana.com/tx/w3XcbwrjAsNbSPPWwBSSGzx7N48NHCtHXLBcMZKfcLAqFJ1dtULvqPSjN4dGhJEubxt7do1goV9juhKiWReVY6N?cluster=devnet). Then: [open account](https://explorer.solana.com/tx/CK7G2HKtUjqAA82a3ZotHdqVdtduGEYGMsHnQtbogdFiTgbzx5u5XEg96VjeepySTdsgYVWUBsxQbURJfRC9v8K?cluster=devnet), [deposit 200 test USDC](https://explorer.solana.com/tx/5tVWQ23y3aAn3PwmofBSvJLTovKwdCuPx16NozzfKsV75bwA6qQGaTQxYCZsgtuWjAePQjQJQoKMd5N6xi3ChD7C?cluster=devnet), [buy 0.1 Anthropic](https://explorer.solana.com/tx/5XdyU7izNZXManVQzrB2hVaLwJx5C24xH8162pS6fbzFkHoALbLR1PgZ1L759xcPgBjELkpewcbys8vph8XmwP6W?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app), [close](https://explorer.solana.com/tx/58zWrPQ3mzVXKBDvJyZTAsw2MEtA4Wumc7HwcvVNCNLPqyQGD6Tw4SLBbXqeciXeph6n5og4tiqijVsxNb8ykdQg?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app), [one-click trading on](https://explorer.solana.com/tx/fznYRSMe4MojTFpYh1v3vZCGrnuXG6fGrLTzrzVYxg4aPYu5yLYCu7oDEaunziHLQYtYhYrvWMBxNfYn7J1LRmL?cluster=devnet), [an order with no prompt](https://explorer.solana.com/tx/2S87bwHDM6B58gTFkfSAqE95Zjz46TPhecPGFHEk8wnhAxZgrT15p5dD3CJ9dRYK3NivKSezjj7hpUpvztLQ2BuT?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app), [its cancel with no prompt](https://explorer.solana.com/tx/ayLD5gQL1uPDPoyNoXuM63FF4qEQ7EwhUyHpgc2Wzg7AQogDDqoqB6sFT7s9mGruiTj2oMFuJW12xRQ5Dp6QckS?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app), [one-click trading off](https://explorer.solana.com/tx/4uvP9egg4CnWsqaUWXZUha4wQbupqMKbvZ3dnDGR677Z7sN7441DnzPRnt3iQ7gqt2DNREWdKjrgno48edJBeeUi?cluster=devnet), [request a 25 test USDC withdrawal](https://explorer.solana.com/tx/2wX5atof1xXTV8Q2K5KFqSwiSYYFWoG8ezcjiSF7j4m1i64kNaGitusqCjRzQDnNurXUGFvGVUvqAoMe95UPF4vr?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app), [payout on Solana](https://explorer.solana.com/tx/5u4NA7txadEusWCzZQWhh2dCmuv9yXEipBwLjg6bNmU3K1dNtoMnKUMBv76udkH4WyeHWFD9abCpt3VbyrH15uQ?cluster=devnet). The withdrawal was paid within seconds, without waiting for a checkpoint, and the wallet ended with 825.00 test USDC. The script checked the receipt and the token balance on chain. By the log's last lines 174.91 test USDC stays in that trading account, with no open position and no resting order. Read again at 18:30 UTC with `getTransaction` on Solana devnet: the six Solana transactions (faucet, open account, deposit, one-click on, one-click off, payout) are finalized without an error, from 18:25:26 to 18:25:49 UTC. The payout is signed by the rollup's validator `MAS1Dt9qreoRMQ14YQuhg8UTZMMzDdKhmkZMECCzk57` and moves the wallet's token balance from 800 to 825. The wallet then held 825 test USDC and 5,626,000 lamports. At 18:31 UTC `getSignatureStatuses` on the rollup gave each of the five rollup transactions as finalized without an error. The five links marked `cluster=custom` open rollup transactions. For those, Solana Explorer first asks "Connect to an unknown RPC server?" and names MagicBlock's public devnet rollup RPC, `devnet-as.magicblock.app`. Choose Connect.
-- **The journey before it** passed at 14:22 UTC on 14 Dec 2026 against the site build of `2c41e76`: wallet [`7nrkB9se…`](https://explorer.solana.com/address/7nrkB9se8zhazwu4jq8WZmTPEJNEh4zcv1t1p7ubTboS?cluster=devnet), 49 seconds, 8 wallet prompts, [payout](https://explorer.solana.com/tx/2KqxyMnmYRoouyHyNqTyYMazAV5ykVKwV6ekUdR27hJnFhpxwxU28MDzmC9jbGwmZ9LppjYVz4cwht9X8eDyifCD?cluster=devnet). No run against the build of `b7fd6c9` is recorded.
+- **Live journey on the present build** (`SITE=https://equinox.ansht.workers.dev/v2 node scripts/e2e/v2.mts`, new wallet [`9yGd4bsg…`](https://explorer.solana.com/address/9yGd4bsgVs1Y4tZGRCXvudxmrRFhygn9wX8B2yowdvPS?cluster=devnet)): PASS at 23:13 UTC on 14 Dec 2026, in 29.8 seconds with 8 wallet prompts, by its log. The operator ran it after the 23:07 UTC deployment, and it was not run again for this block. The terminal read "Closed to new positions: issuers disagree by 35.1%" on OpenAI and "confidence ±0.50% · policy haircut, one issuer" on Anthropic. The [faucet sent 1,000 test USDC and 0.015 SOL](https://explorer.solana.com/tx/5w6MnRhak6pEBLGUeG7HBbd8cb3fXCyPBgMKrZhvLqatGW85j2FjVUkLxnBGUEiWDpm8FJB3khauzTjRD7Zaz3BA?cluster=devnet). Then: [open account](https://explorer.solana.com/tx/3gydFqzYz4iDLBXuf6amcaKENy66mX48HPRHjkBSKLwwfmzogsF5Fejjdmhww5BKqevvamDDBUpT6ToQVstohHZ4?cluster=devnet), [deposit 200 test USDC](https://explorer.solana.com/tx/KkwCJw7W1Q3uDUj9hYpkLaBHmiaoHAuj3hVoGHKkZDi3roM2aYf6Ln1dVaNRWWvGVNNWyYohnptbWV3QMP8vRSC?cluster=devnet), [buy 0.1 Anthropic](https://explorer.solana.com/tx/5gfcJG1UbWdCeH1jaJoMEgytFmt5ZTPJHGsgoDrayatuhxJnGuremLtcXgKVbzpcMH4LoxLh18fZKnuyZAkqf8cF?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app), [close](https://explorer.solana.com/tx/4Hzzq5rJVcmRyW5JScAk19jyPEvNLrrDvNGR4gcm1ac8NHX4eb9mq9K9NsaT5vEWntYQowwdZBJnZCSzuSmrwCnG?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app), [one-click trading on](https://explorer.solana.com/tx/532ybqZaVUswHLA5BCam1jh6jb39xjSzCWtDZ286rVKACsFqddy3feAVZXdW6dLtnQwmbzyBuGX4nFdHgyKpfSJ7?cluster=devnet), [an order with no prompt](https://explorer.solana.com/tx/2bkoTe61EAcUHDEjQzymzAzokaQsv7yrfmEvkBWaKbRezhec6TkRFi5u1S6S2cRUsstrSGGk3tGLumVtYRiHjT47?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app), [its cancel with no prompt](https://explorer.solana.com/tx/VurSdBf6kANWGm4cAx2geEXfoFELDRo9jpjC3qbegDNo9zoUs9Qh6GFupViePp15Wvq5s6m9HLtJ5mvr8YxmZaP?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app), [one-click trading off](https://explorer.solana.com/tx/3Ux1nwFXv1qmiSqY3Q34SDu9snZDGYVY7iQEKfantrC3Jf3vHnA514VxC2fNNt49tJ2kdSWNxETX49MwVQEwic32?cluster=devnet), [request a 25 test USDC withdrawal](https://explorer.solana.com/tx/2NHBdid64pLktGr8JvdoRsRfid5syMPQ1DrfgmQVW7JozzAhuySPCrRgsdbAGZFA1nL2CphPtEagBuME2gPAGApw?cluster=custom&customUrl=https%3A%2F%2Fdevnet-as.magicblock.app), [payout on Solana](https://explorer.solana.com/tx/5rW8kvweqSFaa894nVfM8b1gq7ww1W1W1ETb4mHpuqjcDEC1sRSWScyRVavPVWEZCyNCEWtRpT4zUJhDTHAHZWFh?cluster=devnet). The withdrawal was paid within seconds, without waiting for a checkpoint, and the wallet ended with 825.00 test USDC. The script checked the receipt and the token balance on chain. By the log's last lines 174.915080 test USDC stays in that trading account, with no open position and no resting order. Read again at 23:18 UTC with `getTransaction` on Solana devnet: the six Solana transactions (faucet, open account, deposit, one-click on, one-click off, payout) are finalized without an error, from 23:13:35 to 23:13:51 UTC. The payout is signed by the rollup's validator `MAS1Dt9qreoRMQ14YQuhg8UTZMMzDdKhmkZMECCzk57` and moves the wallet's token balance from 800 to 825. The wallet then held 825 test USDC and 5,626,000 lamports. At 23:18 UTC `getSignatureStatuses` on the rollup gave each of the five rollup transactions as finalized without an error. The five links marked `cluster=custom` open rollup transactions. For those, Solana Explorer first asks "Connect to an unknown RPC server?" and names MagicBlock's public devnet rollup RPC, `devnet-as.magicblock.app`. Choose Connect.
+- **The journeys before it** passed on 14 Dec 2026 at 18:25 UTC against the site build of `2b33935` (wallet [`DCKn3KrS…`](https://explorer.solana.com/address/DCKn3KrSeVzUeDJZk3uBPQeGYv6ZoJzB1bTF8BtRjy3W?cluster=devnet), 45 seconds, 8 wallet prompts, [payout](https://explorer.solana.com/tx/5u4NA7txadEusWCzZQWhh2dCmuv9yXEipBwLjg6bNmU3K1dNtoMnKUMBv76udkH4WyeHWFD9abCpt3VbyrH15uQ?cluster=devnet)) and at 14:22 UTC against the site build of `2c41e76` (wallet [`7nrkB9se…`](https://explorer.solana.com/address/7nrkB9se8zhazwu4jq8WZmTPEJNEh4zcv1t1p7ubTboS?cluster=devnet), 49 seconds, 8 wallet prompts, [payout](https://explorer.solana.com/tx/2KqxyMnmYRoouyHyNqTyYMazAV5ykVKwV6ekUdR27hJnFhpxwxU28MDzmC9jbGwmZ9LppjYVz4cwht9X8eDyifCD?cluster=devnet)). No run against the build of `b7fd6c9` is recorded.
 - **Not done:**
   - **Health check.** The VM still runs the older v1-only
     `scripts/health-check.mjs`. It fails every minute on v1's stale TSLA
     oracle and alerts nobody (read on the VM on 14 Dec before the rollout).
   - **v1 is running.** `https://api.ansht.in/v1/mm/status` answered
-    `running: true` at 18:34 UTC. `/pre-ipo` still reads it. Stopping it
+    `running: true` at 23:17 UTC. `/pre-ipo` still reads it. Stopping it
     and sweeping its wallets waits until after the hackathon deadline.
   - **The v1 faucet is on.** The market API runs with `V1_JOBS` on because
     the devnet Launch page depends on the v1 faucet. A deploy without
     `--var V1_JOBS:on` switches it off.
   - **Keeper public status** is not served:
-    `https://api.ansht.in/v2/status` answered 404 at 18:34 UTC.
+    `https://api.ansht.in/v2/status` answered 404 at 23:17 UTC.
   - **The index page on the VM** (`https://api.ansht.in/index`) is the
-    older page and is still served, with no redirect. At 18:29 UTC the
+    older page and is still served, with no redirect. At 23:16 UTC the
     pages served for `/v2`, the home page, `/launch`, `/trade` and
-    `/pre-ipo` held no link to it. In headless Chrome at 18:33 UTC it
-    printed "healthy" for OpenAI, a chain confidence of ±$211.97 "clamped
+    `/pre-ipo` held no link to it. In headless Chrome at 23:19 UTC it
+    printed "healthy" for OpenAI, a chain confidence of ±$272.07 "clamped
     to 0.9%" and the footer "On-chain: Equinox oracle snapshots on Solana
     devnet". Removing or redirecting it is a change on the VM.
 - **No liquidation has happened on devnet yet.** The keeper's wallet
@@ -153,11 +190,19 @@ Solana devnet, each at the time it names.
 
 ## v2 record
 
+- **2026-12-14, the fourth site deployment.** At 23:07 UTC the site went
+  out from `de685a3`: the navigation lists only "Trade", the payout
+  sentence says what the program does, the one-click line carries its
+  weekday, and test USDC amounts carry no dollar sign. The dashboard
+  Worker and the docs site stayed as deployed at 18:23 UTC. The live
+  journey passed at 23:13 UTC. Those times are the operator's record. What
+  was read afterwards is in "Deployed state".
 - **2026-12-14, the third site deployment.** At 18:21 UTC the site went
   out from `2b33935`, which fixes what the audit below found. The
   dashboard Worker and the docs site followed at 18:23 UTC, and the live
   journey passed at 18:25 UTC. Those times are the operator's record. What
-  was read afterwards is in "Deployed state".
+  was read afterwards stood in "Deployed state" until the fourth
+  deployment (`git show 16cb101:docs/status/current.md`).
 - **2026-12-14, the audit.** A read-only audit of the live site between
   14:55 and 15:45 UTC, confirmed by a second reader, found this on the
   builds of `2c41e76` and `b7fd6c9`. The "Equinox Index" links on `/v2`

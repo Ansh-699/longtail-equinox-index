@@ -7,16 +7,18 @@ output, then repeat it with `--send`. Common options: `--l1 devnet|localnet|<url
 `~/.config/solana/id.json`), `--validator <rollup identity>` (rollup mode;
 without it everything runs in local mode).
 
-## Deployed state (14 Dec 2026, 18:41 UTC)
+## Deployed state (14 Dec 2026, 23:25 UTC)
 
-This block is the only place in this file that says what is running. Replace
-it whole when that changes.
+This block is the only place in this file that says what is running. It is
+replaced whole when that changes. Every time in it is on 14 Dec 2026 unless
+it names another day.
 
 "Roll out the 14 Dec changes" below was run on 14 Dec 2026 between 14:02
 and 14:25 UTC, except its steps 6 and 10. The site was deployed a second
-time at about 15:17 UTC, from `b7fd6c9`, and a third time at 18:21 UTC,
-from `2b33935`. The dashboard Worker and the docs site were deployed at
-18:23 UTC. No rollback has been run.
+time at about 15:17 UTC, from `b7fd6c9`, a third time at 18:21 UTC, from
+`2b33935`, and a fourth time at 23:07 UTC, from `de685a3`. The dashboard
+Worker and the docs site were deployed at 18:23 UTC and not since. No
+rollback has been run.
 
 | Piece | Live | Rollback |
 | --- | --- | --- |
@@ -25,7 +27,7 @@ from `2b33935`. The dashboard Worker and the docs site were deployed at
 | Keeper, `equinox-keeper-v2` | commit `0e1630e`: its `decide.ts` and `keeper.ts` in `/opt/equinox-v2/services/keeper-v2/src`, `CHECKPOINT_CADENCE_SECONDS=43200` | on the VM: copy the two `*.bak-bd4ebd1` files in that directory back, restart the unit |
 | Index service, `equinox-index` | commit `799b9f2` on Node 22.23.5: its `src/board.ts`, `src/conversion.ts`, `src/index.ts`, `src/server.ts` and `v2.json` in `/opt/equinox/services/index` | on the VM: copy the three `src/*.before-799b9f2` files back, restart the unit |
 | Index dashboard, Worker `longtail-equinox` | version `75b63002-4066-490b-8769-56a64796b067`, deployed at 18:23 UTC | in `services/index/`: `../../node_modules/.bin/wrangler rollback 5eb05465-540f-47e6-b639-044694487e46 --name longtail-equinox` (the page of `799b9f2`; the one before it is `4d218ebe-4daf-449f-97f3-6a8597488272`) |
-| Site, Worker `equinox` | version `d6c3b845-013c-49b6-a78a-fb94678c7d4f`, built from `2b33935`, deployed at 18:21 UTC | `npx wrangler rollback 95842fcf-e851-4439-9f6c-2e821b1a2083 --name equinox` (the build from `b7fd6c9`; the one before it is `45f9e1bc-6827-490c-be4f-3cf2add4b530`, from `2c41e76`) |
+| Site, Worker `equinox` | version `ac558ab2-6c39-4527-bd6e-dea39de0bb66`, built from `de685a3`, deployed at 23:07:34 UTC | `npx wrangler rollback d6c3b845-013c-49b6-a78a-fb94678c7d4f --name equinox` (the build from `2b33935`; the one before it is `95842fcf-e851-4439-9f6c-2e821b1a2083`, from `b7fd6c9`) |
 | Docs site, Worker `equinox-docs` | version `4b106495-1455-472c-9108-61fa0abc6564`, deployed at 18:23 UTC | the version before it is not in the operator's record |
 | Market API, Worker `stockstream-market-api` | version `d216a102-df6a-4a18-abd8-6b05585a9460`, deployed with `--var V1_JOBS:on` | in `workers/`: `npx wrangler rollback f8350e06-e921-4671-b84d-8132a2604b56 -c wrangler.jsonc --env ""` |
 
@@ -36,12 +38,17 @@ operator's record. Neither Cloudflare nor the host was read for this block.
   history again. The older index reports OpenAI at 0.9%, and the keeper at
   `0e1630e` resumes a stale slot only at or under 0.8%, so OpenAI stays
   unposted until the keeper is restored as well. Rolling the site back to
+  `d6c3b845` brings back "Pre-IPO" in the navigation, the dollar sign on
+  test USDC amounts and the payout note "Paid after the next checkpoint".
+  `scripts/e2e/v2.mts` at this commit waits for the newer payout sentence,
+  so by its source it fails against that build. One build further back,
   `95842fcf` brings back what the audit of 14 Dec found: "Equinox Index"
   links to the older page on the VM, the credit out of view, "Launch" in
   the navigation and `/launch` without its notice.
-- **The 18:21 UTC site build** passed the check of "Deploying the site",
+- **The 23:07 UTC site build** passed the check of "Deploying the site",
   step 2, by the operator's record: `writes:!0,faucet:!0` printed once and
-  no file lacked the Privy app id.
+  no file lacked the Privy app id. At 23:20 UTC the live chunk
+  `config-D77IoPwf.js` held `writes:!0,faucet:!0` once.
 - **`V1_JOBS` is on by a deploy flag, not in `wrangler.jsonc`.** The v1
   faucet works because the devnet Launch page depends on it. A deploy of
   the market API without `--var V1_JOBS:on` switches it off.
@@ -59,34 +66,43 @@ operator's record. Neither Cloudflare nor the host was read for this block.
     page needs files that Caddy does not route. `https://api.ansht.in/index`
     is the older page, still served with no redirect. Its footer still
     reads "On-chain: Equinox oracle snapshots on Solana devnet", and in
-    headless Chrome at 18:33 UTC it printed "healthy" for OpenAI. Since
+    headless Chrome at 23:19 UTC it printed "healthy" for OpenAI. Since
     the 18:21 UTC deployment neither `/v2` nor the home page links to it.
     Redirect the exact path `/index` to `https://equinox.ansht.in/index`,
     keeping the query, or stop serving it. `/v1/index` must stay. Then
     remove this item and the one in
     [`docs/status/current.md`](../status/current.md).
-- **Step 9, the live journey,** passed at 18:25 UTC against the site build
-  of `2b33935`, in 45 seconds with 8 wallet prompts, by the log of the
-  operator's run. It had passed at 14:22 UTC against the build of
-  `2c41e76`. No run against the build of `b7fd6c9` is recorded. The
-  transactions are in [`docs/status/current.md`](../status/current.md).
-- **Read from public endpoints at 18:34 UTC:**
+- **Step 9, the live journey,** passed at 23:13 UTC against the site build
+  of `de685a3`, in 29.8 seconds with 8 wallet prompts, by the log of the
+  operator's run. It had passed at 18:25 UTC against the build of
+  `2b33935` and at 14:22 UTC against the build of `2c41e76`. No run
+  against the build of `b7fd6c9` is recorded. The transactions are in
+  [`docs/status/current.md`](../status/current.md).
+- **Read from public endpoints at 23:16 and 23:17 UTC:**
   - `https://api.ansht.in/v1/index` and
     `https://equinox.ansht.in/v1/index`: every row has `board`,
     `confidenceBasis` and `tradable`, and none has `onchain`. OpenAI:
-    `tradable: false`, "Issuers disagree by 26.4% (limit 1.0%)", board slot
+    `tradable: false`, "Issuers disagree by 33.8% (limit 1.0%)", board slot
     posted at 14:08:28 UTC with a confidence of 0.900%, `stale: true`, mode
     `reduce-only`. Anthropic: `confidencePct` 0.5, `confidenceBasis`
-    "single-source floor". SpaceX 0.10% and Tesla 0.04%, both tradable.
+    "single-source floor". SpaceX 0.08% and Tesla 0.17%, both tradable.
+  - `https://equinox.ansht.in/v1/index/<symbol>/history`: 546 points for a
+    market, the first at 14:08:29 UTC. The service drops a point once it
+    is 24 hours old, so that first point leaves at 14:08 UTC on
+    15 Dec 2026.
   - `https://equinox.ansht.workers.dev/v2`: loads the chunk
-    `v2-terminal-BnGEy4rK.js`. It has two links to
+    `v2-terminal-DmvN9qGx.js`, which holds "Paid in seconds when the last
+    checkpoint and your deposits since cover it" and "To be paid on
+    Solana", and not "After the next checkpoint". The page has one
+    navigation link, "Trade", two links to
     `https://equinox.ansht.in/index?symbol=ANTHROPIC`, "Data by CoinGecko
     API" once and one Explorer link, to the v2 program. `/launch` has "v1
     is retired" once. The home page has no `api.ansht.in/index`, links to
-    `/v2` and not to `/trade`.
+    `/v2` and not to `/trade`. `/`, `/v2`, `/pre-ipo`, `/portfolio`,
+    `/activity`, `/settings`, `/launch` and `/trade` answered 200.
   - `https://equinox.ansht.in/index`: the page is
-    `services/index/public/index.html` of `2b33935`, byte for byte
-    (compared at 18:41 UTC).
+    `services/index/public/index.html` of `de685a3`, byte for byte. The
+    file has not changed since `2b33935`.
   - `https://equinox-docs.ansht.workers.dev`: says it documents v1, and
     "Open app" goes to `/v2`.
   - `https://api.ansht.in/v1/mm/status`: `running: true`.
@@ -590,7 +606,8 @@ Steps 6 and 10 are open.
 9. **Run the live journey**:
    `SITE=https://equinox.ansht.workers.dev/v2 node scripts/e2e/v2.mts`.
    **Done, 14:22 UTC:** it passed. It passed again at 18:25 UTC, after the
-   site deployment of 18:21 UTC. The transactions of the later run are in
+   site deployment of 18:21 UTC, and at 23:13 UTC, after the site
+   deployment of 23:07 UTC. The transactions of the last run are in
    [`docs/status/current.md`](../status/current.md).
 10. **Only then stop v1.** `sudo systemctl disable --now stockstream-mm`,
     then sweep the v1 keeper, maker and taker wallets to the admin. `/trade`
@@ -603,9 +620,9 @@ Steps 6 and 10 are open.
     the v1 faucet still signs with the v1 key.
 11. **Replace the "Deployed state" block** in this file, in the root
     `README.md` and in `docs/status/current.md`.
-    **Done at 14:30 UTC, at 17:15 UTC and at 18:41 UTC,** the last after
-    the site deployment of 18:21 UTC. Replace the three again after the
-    next deployment and after steps 6 and 10.
+    **Done at 14:30 UTC, at 17:15 UTC, at 18:41 UTC and at 23:25 UTC,** the
+    last after the site deployment of 23:07 UTC. Replace the three again
+    after the next deployment and after steps 6 and 10.
 
 OpenAI opens again when its issuers agree to within 0.8% of the index (the
 keeper posts a stale slot only at or under 0.8%, so a market at the limit
