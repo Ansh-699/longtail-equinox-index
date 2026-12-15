@@ -6,10 +6,10 @@
 // so their positions stay small.
 //
 //   node scripts/v2/flow-bot.mjs --maker <keypair> --takers <k1,k2,...> [--markets file]
-//     [--levels 60,90,130,180] [--notional 60] [--every 6] [--max-lots 200] [--send]
+//     [--levels 60,90,130,180] [--notional 60] [--every 6] [--max-lots 300] [--send]
 import { accountBytes, banner, loadJson, loadSigner, options, rpcFor, send, v2 } from "./lib.mjs";
 
-const o = options({ markets: "deploy/vm/quote-bot-markets.json", levels: "60,90,130,180", notional: "60", every: "6", "max-lots": "200" });
+const o = options({ markets: "deploy/vm/quote-bot-markets.json", levels: "60,90,130,180", notional: "60", every: "6", "max-lots": "300" });
 banner(o, "equinox-v2 flow bot");
 const maker = await loadSigner(o.get("maker") ?? (() => { throw new Error("--maker <keypair> is required"); })());
 const takers = await Promise.all((o.get("takers") ?? "").split(",").filter(Boolean).map(loadSigner));
@@ -70,7 +70,7 @@ async function position(signer, index) {
   return acc ? (v2.decodeUserAccount(acc.data).positions.find((p) => p.market === index)?.base ?? 0n) : 0n;
 }
 
-// One taker IOC: random size 0.2..1.2 shares (a lot is 0.01 share), side leaning back toward flat, priced 1% through the index so it crosses the touch.
+// One taker IOC: 0.2..1.2 shares, or one time in five a 1.5..3 share sweep through a few levels (a lot is 0.01 share), side leaning back toward flat, priced 1% through the index so it crosses the touch.
 async function take() {
   if (!takers.length) return;
   const m = pick(markets);
@@ -78,7 +78,7 @@ async function take() {
   const index = await indexPrice(m);
   if (index <= 0n) return;
   const base = await position(taker, m.index);
-  const lots = BigInt(20 + Math.floor(Math.random() * 101));
+  const lots = BigInt(Math.random() < 0.2 ? 150 + Math.floor(Math.random() * 151) : 20 + Math.floor(Math.random() * 101));
   const lean = Number(base) / Number(maxLots); // -1..1
   const side = base >= maxLots ? v2.ASK : base <= -maxLots ? v2.BID : Math.random() < 0.5 - lean / 2 ? v2.BID : v2.ASK;
   const tick = BigInt(m.tick);
