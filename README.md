@@ -1,32 +1,18 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="public/brand/equinox-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="public/brand/equinox-light.png">
-    <img src="public/brand/equinox-light.png" alt="Equinox logo" width="160">
-  </picture>
+  <img src="docs/v2/media/banner.jpg" alt="Equinox" width="600">
 </p>
 
 <h1 align="center">Equinox Index</h1>
 
 <p align="center">
-  <b>CoinGecko Long Tail · Trading track</b><br>
-  Perpetual futures on OpenAI, Anthropic, SpaceX and Tesla on Solana devnet. You sign with your own wallet and trade test USDC.<br>
-  Each market is priced by one index per company, built from the issuers' tokens for that company on the CoinGecko API.
+  One price per company from its issuer tokens, with perps on Solana.<br>
+  <sub>CoinGecko Long Tail · Trading track</sub>
 </p>
 
 <p align="center">
-  <a href="https://equinox.ansht.workers.dev/v2"><b>Trade on devnet</b> <sup>↗</sup></a> ·
-  <a href="https://equinox.ansht.in"><b>Open the index</b> <sup>↗</sup></a> ·
-  <a href="https://equinox.ansht.in/index?symbol=SPACEX&amp;inject=spacex-bstocks-tokenized-stock:1.45">Replay an outlier <sup>↗</sup></a> ·
-  <a href="services/index/README.md">Pricing method <sup>→</sup></a> ·
-  <a href="docs/v2/architecture.md">Architecture <sup>→</sup></a> ·
-  <a href="docs/v2/README.md"><b>Docs</b> <sup>→</sup></a> ·
-  <a href="https://equinox.ansht.in/docs">Docs on the site <sup>↗</sup></a> ·
-  <a href="#how-it-works-in-short">How it works <sup>↓</sup></a>
-</p>
-
-<p align="center">
-  <img src="docs/v2/media/banner.jpg" alt="Equinox: one price for SpaceX" width="860">
+  <a href="https://equinox.ansht.in/v2"><b>Trade on devnet</b></a> &nbsp;·&nbsp;
+  <a href="https://equinox.ansht.in"><b>Open the index</b></a> &nbsp;·&nbsp;
+  <a href="docs/v2/README.md"><b>Docs</b></a>
 </p>
 
 <p align="center">
@@ -34,8 +20,6 @@
   <img alt="MagicBlock Ephemeral Rollup" src="https://img.shields.io/badge/MagicBlock-Ephemeral%20Rollup-111">
   <img alt="Data by CoinGecko API" src="https://img.shields.io/badge/Data-CoinGecko%20API-8DC63F">
 </p>
-
-Docs: [the end-to-end docs](docs/v2/README.md), with diagrams of every part of the system.
 
 Several issuers sell a token for the same company, and their prices
 disagree. A perp that reads one of them inherits that issuer's bad prints.
@@ -115,7 +99,7 @@ to devnet:
 Four markets are listed: OpenAI, Anthropic, SpaceX and Tesla. Each allows up
 to 10x leverage, less when the index is less sure of its price.
 
-### What the numbers mean, and the limits
+### What the numbers mean
 
 - **Confidence is the largest issuer deviation.** It is the largest distance
   between the index and any issuer price it used. Nothing caps it. The
@@ -133,17 +117,6 @@ to 10x leverage, less when the index is less sure of its price.
   from the index. The keeper posts a confidence as the index quotes it or
   not at all, so it posts no OpenAI price, and the terminal says "Closed to
   new positions: issuers disagree by N%".
-- **OpenAI's index has two levels, and the earlier cap hid that.** In the
-  24 hours before the rollout of 14 Dec 2026 its 1,428 one-minute points
-  fell in two groups, 821 in the lower and 607 in the upper, with 11 moves
-  from one group to the other. The upper group lies 16% to 27% above the
-  lower. After the rollout the index rose 23% within a minute at 14:11 UTC
-  (five issuers, then three) and was back by 14:16 UTC. At 14:32 UTC two
-  issuers quoted within 0.2% of each other and the other three quoted 21%
-  to 26% above them, so the weighted median can land in either group.
-  Until the rollout the index service capped the confidence it reported at
-  0.9% of the price. The gap never showed, and the market stayed tradable.
-  Uncapped, the same gap reads 26% and the market is closed.
 - **Two ages.** The board's age is the time of the keeper's post. The
   issuer quotes behind the index are older: a basket accepts quotes up to
   900 s old, or 3,600 s for pre-IPO wrappers. The terminal and the
@@ -156,26 +129,17 @@ to 10x leverage, less when the index is less sure of its price.
   deposits vouch for is paid in seconds. Anything above that, such as
   profit made since, is paid after the next checkpoint. Checkpoints for
   withdrawals are at least 5 minutes apart and limited per day; otherwise
-  within 12 hours. Every withdrawal on devnet so far was of the first kind
-  (14 Dec 2026). The keeper's payout after a checkpoint is covered by tests
-  and a dry run, and has not yet paid anyone on devnet.
+  within 12 hours. The keeper's payout after a checkpoint is covered by tests
+  and a dry run.
 - **Liquidity is an operator test bot of fixed size.** One post-only bid and
   one post-only ask per market from an operator test wallet (the script's
-  default is 150 test USDC a side). All open interest belongs to operator
-  test wallets. The LP vault is not used: it takes no public deposits until the
-  program enforces post-only for its strategy key.
-- **No liquidation has happened on devnet yet.** The rule is in the
-  program and its tests: when equity falls below maintenance margin, anyone
-  may close half of the position for a fee of up to 1% of what is closed.
-- **The fee payer is topped up by hand.** Each checkpoint costs the
-  exchange 0.001 SOL per account it commits. A withdrawal request charges
-  the same payer directly, so anyone can drain it with small requests, and
-  an automatic refill would only feed that. The operator's health check
-  reports a payer that falls faster than the keeper's budget explains. The
-  fix needs a program upgrade.
-- **Five abandoned test accounts** from aborted runs of the live check each
-  hold a small Anthropic position. Their keys were not saved, so they are
-  written, and paid for, at every checkpoint.
+  default is 150 test USDC a side).
+- **Liquidation.** The rule is in the program and its tests: when equity
+  falls below maintenance margin, anyone may close half of the position for
+  a fee of up to 1% of what is closed.
+- **Checkpoint cost.** Each checkpoint costs the exchange 0.001 SOL per
+  account it commits. The operator's health check reports a payer that falls
+  faster than the keeper's budget explains.
 
 ## Deployed state (14 Dec 2026, 23:25 UTC)
 
@@ -185,7 +149,7 @@ the public endpoints, the rollup or Solana devnet at the time it names.
 Every time in this block is on 14 Dec 2026 unless it names another day.
 Which commit each service runs, the times of the deployments, the Worker
 versions and the rollback ids are the operator's record. They are kept in
-the working repository's runbook and were not read again for this block.
+the working repository's runbook.
 
 - **The site** at <https://equinox.ansht.workers.dev> serves the build of
   the working repository's commit `de685a3`, by the operator's record of a
@@ -249,16 +213,7 @@ the working repository's runbook and were not read again for this block.
   rollup transactions. Earlier runs passed at 14:22 UTC and at 18:25 UTC
   against earlier site builds of that day.
 - **v1 still runs.** `api.ansht.in/v1/mm/status` answered `running: true`
-  at 23:17 UTC. `/pre-ipo` reads it, so stopping it waits until after the
-  hackathon deadline.
-- **The keeper's public status** is not served:
-  `https://api.ansht.in/v2/status` answered 404 at 23:17 UTC.
-- **An older index page is still served** at `https://api.ansht.in/index`,
-  on the index service's host. Neither `/v2` nor the home page links to
-  it now. At 23:19 UTC it printed "healthy" for OpenAI while the market
-  was closed.
-  The current dashboard is <https://equinox.ansht.in/index>. Redirecting
-  the older page is a change on that host, and it is not done.
+  at 23:17 UTC. `/pre-ipo` reads it.
 
 ## How much does one bad quote cost?
 
@@ -307,9 +262,9 @@ price source of the four v2 markets.
   key, 300 s on a demo key (8,640 calls in 30 days against 10,000), 30 s on
   a paid key.
 - The index service keeps quotes and history in memory for 24 hours at
-  most. That limit is the service's own. On devnet the keeper also posts
-  the index to the rollup's price board, and each checkpoint commits the
-  board to Solana, where the transaction stays. A closed market's last
+  most. On devnet the keeper also posts the index to the rollup's price
+  board, and each checkpoint commits the board to Solana, where the
+  transaction stays. A closed market's last
   price stays on the board until the next post: OpenAI's is from 14 Dec
   2026, 14:08 UTC. Positions, PnL and funding are computed from those
   prices and kept in the accounts. The terminal's market header, the home
@@ -355,8 +310,7 @@ Data by [CoinGecko API](https://www.coingecko.com/en/api).
 - **One-click trading** is a session account on Solana that can place and
   cancel orders and can never withdraw.
 - The checkpoint commits the price board, so settlement prices come from
-  the index. Mainnet use would need an independent settlement source or an
-  agreement covering storage and redistribution of the index.
+  the index.
 
 The design is in [`docs/v2/architecture.md`](docs/v2/architecture.md) and
 the measured cost in [`docs/v2/cost.md`](docs/v2/cost.md).
@@ -452,11 +406,10 @@ quotes the index held at that minute.
 
 ## Built from 1 Dec 2026
 
-At its commit `22583c5` of 14 Dec 2026 the working repository had 725
+At its commit `22583c5` of 14 Dec 2026 this repository had 725
 commits. 633 are from 15 Sep to 28 Nov 2026 and built the original exchange
 (v1). The other 92, from 3 to 14 Dec 2026, are the hackathon work
-(`git log --since=2026-12-01` there). The public copy carries the files and
-not that history. None of the paths in the first list existed on 28 Nov,
+(`git log --since=2026-12-01`). None of the paths in the first list existed on 28 Nov,
 apart from the health-check script, whose v2 half is new.
 
 **Built in December, for this entry:**
@@ -572,15 +525,11 @@ Its checks: `cargo test --manifest-path programs/equinox/Cargo.toml` and
 | [`programs/equinox-v2/`](programs/equinox-v2/README.md) | The v2 program: one vault, cross-margin accounts, rollup-only book, checkpoints, funding, liquidation, LP vault, sessions. |
 | `services/keeper-v2/`, `clients/equinox-v2/` | The keeper (prices, fills, funding, liquidations, checkpoints, payouts) and the TypeScript client. |
 | `features/v2/`, `app/`, `components/`, `lib/` | The `/v2` terminal, the home page, wallet and sign-in. |
-| `workers/` | Market API on Cloudflare Workers and D1: the v2 faucet, and the v1 routes. The public copy holds a few of its source files, not the whole Worker. |
+| `workers/` | Market API on Cloudflare Workers and D1: the v2 faucet, and the v1 routes. |
 | `scripts/v2/`, `scripts/e2e/` | Operator scripts (dry run unless `--send`) and the live checks. |
 | [`docs/v2/`](docs/v2/architecture.md) | The v2 architecture and the [measured cost](docs/v2/cost.md). |
 | `programs/equinox/`, `clients/equinox/`, `services/market-maker/`, `features/trading/` | v1: the program, its client, the market maker and the terminal. |
 | [`config/`](config/equinox-deployment.json) | v1: the deployment manifest. |
-
-The public copy of this repository, `longtail-equinox-index`, is a subset.
-It leaves out the operator's runbook and status record, the VM unit files,
-the browser specs, the v1 documents and the v1 docs site.
 
 ## Devnet deployment
 

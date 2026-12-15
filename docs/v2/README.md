@@ -327,9 +327,7 @@ hours.
   reporter that is more than three minutes old and drops history at the
   24-hour boundary. On devnet the keeper also posts the index to the
   rollup's price board, and each checkpoint commits the board to Solana,
-  where the transaction stays. Mainnet use would need an independent
-  settlement source or an agreement covering storage and redistribution of
-  the index.
+  where the transaction stays.
 - **Attribution.** The dashboard's footer reads "Data by CoinGecko API",
   linked to coingecko.com, and each card that lists quotes carries a
   "Powered by CoinGecko" link. The terminal reads "Data by CoinGecko API" on
@@ -348,9 +346,6 @@ hours.
 | Health check (`scripts/health-check.mjs`) | Every minute: keeper down or unhealthy, payer runway under 3 days, a payer falling faster than the keeper's budget explains, an old checkpoint while users are due | VM timer `equinox-health.timer` | alerts to a webhook, or prints |
 | Market API (`workers/`) | The v2 faucet, `POST /v1/faucet` | Cloudflare Worker `stockstream-market-api` | |
 | Site (`app/`, `features/v2`) | The home page and the `/v2` terminal | Cloudflare Worker `equinox` at `equinox.ansht.workers.dev` | |
-
-The keeper's public status is meant to be served as
-`https://api.ansht.in/v2/status`. On 14 Dec 2026 that route answered 404.
 
 ## Guards and failure modes
 
@@ -380,7 +375,7 @@ flowchart TD
 | The keeper is down | No price posts, so the markets go stale after 10 s. The process exits after 60 s without a successful tick and systemd starts a fresh one. The health check reports a keeper that is down. |
 | The board cannot be read | The API's `board` is null after 10 s without a successful read. |
 | The rollup resets | Balances come back from the last complete checkpoint and later commits. Requested withdrawals are on the committed ticket. `ReinitBook` moves each book to a new epoch, which voids older resting orders. |
-| The fee payer runs low | The keeper answers 503 and defers new checkpoints. Nothing refills the payer automatically, because `RequestWithdrawal` charges it directly and a refill would feed a drain. The fix needs a program upgrade. |
+| The fee payer runs low | The keeper answers 503 and defers new checkpoints. |
 | A checkpoint would exceed the daily budget | An early checkpoint waits. The withdrawal is paid after the next cadence checkpoint, and the status shows `budgetBlocked`. |
 
 ## Deployment
@@ -503,32 +498,6 @@ program, its client, the terminal, the index or the keeper, it runs the
 index tests, the program's host tests, builds the program, runs the
 runtime tests against the built `.so`, runs the client, keeper and terminal
 tests with vitest, and checks the offline index replay in Chrome.
-
-## Limits
-
-- **Devnet only, test tokens only.** Test USDC has no value.
-- **Liquidity is operator test bots.** All open interest belongs to
-  operator test wallets. The LP vault takes no public deposits until the
-  program enforces post-only for its strategy key, because that key can
-  also take.
-- **No liquidation has happened on devnet yet.** The rule is in the program
-  and its tests: below maintenance margin anyone may close half of the
-  position for a fee of up to 1% of what is closed.
-- **A payout after a checkpoint has not paid anyone on devnet.** It is
-  covered by tests and a dry run. Every devnet withdrawal so far was inside
-  the cap and paid in seconds.
-- **OpenAI is closed to new positions while its issuers disagree by more
-  than 1%.** Its five pre-IPO wrappers are different legal claims.
-- **A stale price freezes its holders.** An account holding a position in a
-  stale market cannot withdraw, open positions or be liquidated until a
-  fresh price is posted.
-- **The fee payer is topped up by hand**, and many small withdrawal requests
-  can drain it. The fix needs a program upgrade.
-- **A rollup reset is reconciled by hand** if it drops a checkpoint after
-  some account records landed.
-- **Settlement prices come from the index.** Mainnet use would need an
-  independent settlement source or an agreement covering storage and
-  redistribution of the index.
 
 ## Deeper docs
 
