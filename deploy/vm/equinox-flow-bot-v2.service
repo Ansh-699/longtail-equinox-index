@@ -1,0 +1,27 @@
+# /etc/systemd/system/equinox-flow-bot-v2.service
+#
+# Operator test fixture next to the quote bot: bob keeps a price ladder outside the quote
+# bot's spread, and three operator test wallets send small IOC orders every 1.5 to 4.5 s,
+# so the devnet book has depth and trades. Every order and fill is between operator test
+# wallets; the site's liquidity note says so. Installed 15 Dec 2026.
+[Unit]
+Description=Equinox v2 flow bot (operator test fixture: ladder and takers)
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+User=stockstream
+WorkingDirectory=/opt/equinox-v2
+ExecStart=/usr/bin/node scripts/v2/flow-bot.mjs --markets deploy/vm/quote-bot-markets.json --maker /etc/stockstream/eqv2/bob.json --takers /etc/stockstream/eqv2/taker1.json,/etc/stockstream/eqv2/taker2.json,/etc/stockstream/eqv2/taker3.json --every 3 --send
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ReadOnlyPaths=/etc/stockstream
+
+[Install]
+WantedBy=multi-user.target

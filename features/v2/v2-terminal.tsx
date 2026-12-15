@@ -47,7 +47,7 @@ const formatTestUsdc = (value: number) => value.toLocaleString("en-US", { minimu
  */
 const PAYOUT_RULE = "Paid in seconds when the last checkpoint and your deposits since cover it, otherwise after the next checkpoint. Checkpoints for withdrawals are at least 5 minutes apart and limited per day; otherwise within 12 hours.";
 /** Who quotes and who holds the open interest on devnet. The bot is scripts/v2/quote-bot.mjs. */
-const LIQUIDITY_RULE = "Liquidity: operator test bot, fixed size.";
+const LIQUIDITY_RULE = "Liquidity and trades: operator test bots (a fixed quote, a price ladder, and small takers that trade against them).";
 /** `liquidation.rs`: anyone may liquidate; half the position; a fee of 1% of what is closed, capped at what the account still holds. */
 const LIQUIDATION_RULE = "Liquidation: when an account's equity falls below its maintenance margin, anyone may close half of its position in a market, for a fee of up to 1% of what is closed. No liquidation has happened on devnet yet.";
 /** The index history is one sample a minute for up to one day: the four shortest intervals. */
