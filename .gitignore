@@ -25,3 +25,7 @@ blob-report/
 # Local tool scratch
 .deepseek/
 .impeccable/
+
+# next dev (Next.js 16) writes these two at the root of a clone that lacks them
+/AGENTS.md
+/CLAUDE.md

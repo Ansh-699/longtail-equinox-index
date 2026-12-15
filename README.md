@@ -494,8 +494,8 @@ only while `V1_JOBS` is `on`. The numbers below were measured while it ran.
 - **The [v1 docs site](https://equinox-docs.ansht.workers.dev)** describes
   v1 only.
 
-Its checks: `cargo test --manifest-path programs/equinox/Cargo.toml` (needs
-`target/deploy/equinox.so`) and `cd services/market-maker && cargo test`.
+Its checks: `cargo test --manifest-path programs/equinox/Cargo.toml` and
+`cd services/market-maker && cargo test`.
 
 ## Repository map
 
