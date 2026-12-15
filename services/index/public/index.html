@@ -243,9 +243,15 @@ function basketTable(basket, rules, index) {
     <div class="scroll"><table role="table" aria-label="${esc(basket.label)}"><thead role="rowgroup"><tr role="row">${headers}</tr></thead><tbody role="rowgroup">${rows}</tbody></table></div>${credit}</section>`;
 }
 
-async function read(path) {
-  const r = await fetch(api + path, {cache:"no-store",signal:AbortSignal.timeout(10000)});
-  const data = await r.json();
+// One retry: the path from Cloudflare to the reporter is sometimes slow for a few seconds.
+async function read(path, tries = 2) {
+  let r;
+  try { r = await fetch(api + path, {cache:"no-store",signal:AbortSignal.timeout(20000)}); }
+  catch (e) {
+    if (tries > 1) return read(path, tries - 1);
+    throw Error(e.name === "TimeoutError" || e.name === "AbortError" ? "The price service did not answer in time." : "Could not reach the price service.");
+  }
+  const data = await r.json().catch(() => ({}));
   if (!r.ok) throw Error(data.error || "Could not read prices.");
   return data;
 }
@@ -391,20 +397,36 @@ async function render(id) {
   document.getElementById("clear").onclick = () => choose(one.key,null);
 }
 
-function refresh() {
+// A timer tick waits for a slow read instead of starting another; a click always starts one.
+// A failed tick keeps the prices already on screen for the same view and says so in the footer.
+let inflight = 0, shownView = null;
+const footNote = document.getElementById("foot").textContent;
+function refresh(fromTimer = false) {
+  if (fromTimer && inflight) return;
   const id = ++renderId;
-  render(id).catch(e => {
+  const view = location.search;
+  inflight = id;
+  render(id).then(() => {
     if (id !== renderId) return;
+    shownView = view;
+    document.getElementById("foot").textContent = footNote;
+  }).catch(e => {
+    if (id !== renderId) return;
+    if (fromTimer && shownView === view) {
+      document.getElementById("foot").textContent = `Update delayed: ${e.message} Showing the last prices; retrying every 15 seconds.`;
+      return;
+    }
+    shownView = null;
     tabs.replaceChildren();
     delete main.dataset.quotes;
     delete main.dataset.key;
     document.querySelector("#headline").replaceChildren($('<h1>Price unavailable</h1>' + (hosted && !sample ? '<div class="hero-actions"><a class="pill primary" href="/sample/">Open sample data</a></div>' : '')));
     main.replaceChildren($(`<p role="alert" class="error bad">${esc(e.message)}</p><button id="retry" class="chip">Retry</button> <a href="?symbol=SPACEX">Return to the index</a>`));
-    document.getElementById("retry").onclick = refresh;
-  });
+    document.getElementById("retry").onclick = () => refresh();
+  }).finally(() => { if (inflight === id) inflight = 0; });
 }
 refresh();
-if (!sample) setInterval(refresh,15000);
+if (!sample) setInterval(() => refresh(true),15000);
 </script>
 </body>
 </html>

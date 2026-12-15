@@ -36,7 +36,7 @@ export async function readIndex(url: URL, now: number, upstream = fetch, board: 
   if (!found && path !== "/v1/index") return json({ error: "Unknown index route." }, 404);
   try {
     const [res, slots] = await Promise.all([
-      upstream("https://api.ansht.in" + path, { redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(8000) }),
+      upstream("https://api.ansht.in" + path, { redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(15000) }),
       match?.[2] ? null : board(),
     ]);
     if (!res.ok) return unavailable();
