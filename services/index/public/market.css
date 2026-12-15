@@ -32,7 +32,7 @@ small {font:inherit; color:var(--dim)}
 .brand svg { width:37px; height:auto }
 .links { gap:32px; color:#a2aac1; font-size:14px; font-weight:600 }
 .links a:hover,.links button:hover,.attr a:hover,.help-tip:hover,.data-link:hover { color:white }
-.links a:first-child { color:white }
+.links [aria-current=page] { color:white }
 .chip,.pill { border:1px solid #ffffff26; justify-content:center; gap:9px; font-size:14px; font-weight:650; border-radius:100px; white-space:nowrap }
 .chip { padding:11px 19px; margin-left:auto; background:#ffffff09 }
 .chip:hover,.secondary:hover,.circle:hover { border-color:#ffffff50; background:#ffffff10 }
@@ -219,7 +219,7 @@ dialog[open] { animation:reveal .33s both }
   .header-method {display:none}
 }
 @media(max-width:720px) {
-  .links {display:none}
+  .links > :not([href="/docs"]) {display:none}
   .brand {font-size:21px;gap:7px}
   .brand svg {width:31px}
   .head {height:64px;gap:10px}

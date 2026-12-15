@@ -28,6 +28,8 @@
   <img alt="Data by CoinGecko API" src="https://img.shields.io/badge/Data-CoinGecko%20API-8DC63F">
 </p>
 
+Docs: [the end-to-end docs](docs/v2/README.md), with diagrams of every part of the system.
+
 Several issuers sell a token for the same company, and their prices
 disagree. A perp that reads one of them inherits that issuer's bad prints.
 The Equinox Index reads the tokens in its baskets, drops stale quotes and

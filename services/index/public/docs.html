@@ -1,0 +1,905 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#06070d">
+<title>Equinox docs</title>
+<meta name="description" content="How Equinox works end to end: the index, the v2 program on a MagicBlock rollup, the keeper, the test bots and the terminal.">
+<link rel="preload" href="/manrope.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/market.css">
+<style>
+.docs { display:grid; grid-template-columns:230px minmax(0,1fr); gap:clamp(32px,5vw,72px); padding-block:44px 8px }
+.toc { position:sticky; top:24px; align-self:start; max-height:calc(100vh - 48px); overflow:auto; font-size:13px }
+.toc .label { text-transform:uppercase; letter-spacing:.14em; font-size:11px; margin-bottom:12px }
+.toc ol, .toc-m ol { list-style:none; margin:0; padding:0 }
+.toc a, .toc-m a { display:block; padding:5px 0 5px 14px; color:var(--dim); border-left:1px solid var(--edge); line-height:1.4 }
+.toc a:hover, .toc-m a:hover { color:white; border-left-color:var(--accent) }
+.toc .sub a, .toc-m .sub a { padding-left:26px; font-size:12px }
+.toc-m { display:none; margin:22px 0 26px; background:var(--panel); border:1px solid var(--edge); border-radius:14px; padding:14px 18px }
+.toc-m summary { cursor:pointer; font-weight:650; font-size:14px }
+.toc-m ol { margin-top:12px }
+.doc { max-width:940px; min-width:0 }
+.doc .kicker { margin-bottom:14px }
+.doc h1 { font-size:clamp(34px,4.2vw,50px); font-weight:600; letter-spacing:-.055em; line-height:1.08 }
+.doc h2 { font-size:clamp(22px,2.2vw,27px); margin:58px 0 16px; padding-top:30px; border-top:1px solid var(--edge); scroll-margin-top:16px }
+.doc h3 { font-size:18px; margin:34px 0 12px; scroll-margin-top:16px }
+.doc p, .doc li { color:#c2cbe3; font-size:15.5px; line-height:1.72 }
+.doc p { margin-top:14px }
+.doc ul, .doc ol { margin:14px 0; padding-left:22px }
+.doc li + li { margin-top:7px }
+.doc li::marker { color:var(--dim) }
+.doc strong { color:var(--fg); font-weight:650 }
+.doc a { color:var(--blue); text-decoration:underline; text-underline-offset:3px; text-decoration-color:#b9caff55; overflow-wrap:anywhere }
+.doc a:hover { text-decoration-color:var(--blue) }
+.doc code { font:500 .86em/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; background:#151a2b; border:1px solid #242838; border-radius:6px; padding:1px 5px; overflow-wrap:anywhere }
+.doc pre { margin:16px 0; background:var(--panel); border:1px solid var(--edge); border-radius:14px; padding:16px 18px; overflow-x:auto }
+.doc pre code { background:none; border:0; padding:0; font-size:13.5px; overflow-wrap:normal; color:#dfe4f5 }
+.doc .table { margin:18px 0; overflow-x:auto; background:var(--panel); border:1px solid var(--edge); border-radius:14px }
+.doc table { font-size:13.5px }
+.doc th, .doc td { white-space:normal; text-align:left; padding:11px 14px; vertical-align:top; line-height:1.55 }
+.doc th:first-child, .doc td:first-child { padding-left:16px; font-weight:inherit }
+.doc thead th { font-weight:650; color:var(--fg); font-size:12.5px; background:#ffffff05 }
+.doc thead:has(th:empty) { display:none }
+.doc td code { white-space:nowrap }
+.doc figure { margin:20px 0; padding:clamp(14px,1.4vw,20px); background:var(--panel); border:1px solid var(--edge); border-radius:20px; overflow-x:auto }
+/* Never below two thirds of the drawn size: a wide diagram scrolls instead of shrinking its text away. */
+.doc figure img { display:block; margin:0 auto; width:max(100%, calc(var(--w) * .64)); max-width:var(--w); height:auto }
+.doc figcaption { margin-top:12px; font-size:12px; text-align:right }
+.doc figcaption a { color:var(--dim) }
+/* market.css turns every table into a grid on narrow screens for the issuer tables; these stay tables. */
+.doc table { display:table } .doc tbody { display:table-row-group } .doc tbody tr { display:table-row; padding:0; border:0 }
+.doc thead { display:table-header-group; position:static; width:auto; height:auto; overflow:visible; clip-path:none }
+.doc th, .doc td { display:table-cell; border-bottom:1px solid var(--edge) } .doc tbody tr:last-child td { border-bottom:0 }
+.doc td:first-child { font-size:inherit }
+.doc th, .doc td { overflow-wrap:normal }
+@media(max-width:1100px) {
+  .docs { grid-template-columns:minmax(0,1fr); padding-top:30px }
+  .toc { display:none }
+  .toc-m { display:block }
+}
+@media(max-width:720px) {
+  .doc h2 { margin-top:44px; padding-top:24px }
+  .doc p, .doc li { font-size:15px }
+  .doc td code { white-space:normal }
+  .doc table:has(tr > :nth-child(4)) { min-width:620px }
+  .doc th, .doc td { padding:10px 12px; font-size:13px }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="head wrap">
+    <a href="/" class="brand" aria-label="Equinox Index">
+      <svg viewBox="0 0 42 38" fill="none" aria-hidden="true">
+        <defs><linearGradient id="orb" x1="0" y1="0" x2=".8" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#889cff"/></linearGradient></defs>
+        <circle cx="21" cy="19" r="14" fill="url(#orb)"/>
+        <path d="M6 24Q21 23 35 12" stroke="#080a12" stroke-width="4"/>
+        <path d="M10 17C-25 42 70 -3 31 10" stroke="#edefff" stroke-width="1.8" stroke-linecap="round"/>
+      </svg>Equinox
+    </a>
+    <nav class="links" aria-label="Dashboard">
+      <a href="/#overview">Overview</a><a href="/#issuers">Issuers</a><a href="/#replay">Replay</a>
+      <a href="#coingecko-usage" class="header-method">Methodology</a>
+      <a href="/docs" aria-current="page">Docs</a>
+    </nav>
+    <a class="chip" href="/v2">Devnet terminal
+      <svg aria-hidden="true" viewBox="0 0 20 20" width="17" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 16 16 4M5 4h11v11"/></svg>
+    </a>
+  </div>
+</header>
+<main class="wrap docs">
+  <aside class="toc" aria-label="On this page"><p class="label">On this page</p><ol><li><a href="#what-it-is">What it is</a></li><li><a href="#system-overview">System overview</a></li><li><a href="#end-to-end">End to end</a></li><li class="sub"><a href="#a-traders-journey">A trader's journey</a></li><li class="sub"><a href="#from-coingecko-to-solana">From CoinGecko to Solana</a></li><li><a href="#on-chain">On chain</a></li><li class="sub"><a href="#program-and-fixed-accounts-devnet">Program and fixed accounts (devnet)</a></li><li class="sub"><a href="#accounts">Accounts</a></li><li class="sub"><a href="#instructions">Instructions</a></li><li class="sub"><a href="#the-checks-on-every-price">The checks on every price</a></li><li class="sub"><a href="#a-markets-price-slot">A market's price slot</a></li><li class="sub"><a href="#a-withdrawal">A withdrawal</a></li><li><a href="#coingecko-usage">CoinGecko usage</a></li><li><a href="#off-chain-services">Off-chain services</a></li><li><a href="#guards-and-failure-modes">Guards and failure modes</a></li><li><a href="#deployment">Deployment</a></li><li class="sub"><a href="#topology">Topology</a></li><li class="sub"><a href="#configuration">Configuration</a></li><li><a href="#run-it-locally">Run it locally</a></li><li><a href="#tests-and-ci">Tests and CI</a></li><li><a href="#limits">Limits</a></li><li><a href="#deeper-docs">Deeper docs</a></li></ol></aside>
+  <article class="doc">
+    <p class="kicker"><span class="status-dot ok"></span>Solana devnet · test tokens only</p>
+    <h1>Equinox docs</h1>
+    <details class="toc-m"><summary>On this page</summary><ol><li><a href="#what-it-is">What it is</a></li><li><a href="#system-overview">System overview</a></li><li><a href="#end-to-end">End to end</a></li><li class="sub"><a href="#a-traders-journey">A trader's journey</a></li><li class="sub"><a href="#from-coingecko-to-solana">From CoinGecko to Solana</a></li><li><a href="#on-chain">On chain</a></li><li class="sub"><a href="#program-and-fixed-accounts-devnet">Program and fixed accounts (devnet)</a></li><li class="sub"><a href="#accounts">Accounts</a></li><li class="sub"><a href="#instructions">Instructions</a></li><li class="sub"><a href="#the-checks-on-every-price">The checks on every price</a></li><li class="sub"><a href="#a-markets-price-slot">A market's price slot</a></li><li class="sub"><a href="#a-withdrawal">A withdrawal</a></li><li><a href="#coingecko-usage">CoinGecko usage</a></li><li><a href="#off-chain-services">Off-chain services</a></li><li><a href="#guards-and-failure-modes">Guards and failure modes</a></li><li><a href="#deployment">Deployment</a></li><li class="sub"><a href="#topology">Topology</a></li><li class="sub"><a href="#configuration">Configuration</a></li><li><a href="#run-it-locally">Run it locally</a></li><li><a href="#tests-and-ci">Tests and CI</a></li><li><a href="#limits">Limits</a></li><li><a href="#deeper-docs">Deeper docs</a></li></ol></details>
+
+<p>Equinox is a perpetual futures exchange on Solana devnet for four
+companies: OpenAI, Anthropic, SpaceX and Tesla. Each market is priced by
+the Equinox Index, one price per company built from the issuers' tokens for
+that company on the CoinGecko API. Traders sign with their own wallet and
+trade test USDC, which has no value. The order book, margin and funding run
+in a MagicBlock Ephemeral Rollup, and money stays in one vault on Solana
+devnet.</p>
+<p>This page is the map of the whole system, end to end. Every fact on it
+comes from the code and the documents of this repository. The deeper
+documents are listed at the end.</p>
+<div class="table"><table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Trade on devnet</td>
+<td><a href="https://equinox.ansht.workers.dev/v2">https://equinox.ansht.workers.dev/v2</a></td>
+</tr>
+<tr>
+<td>Index dashboard</td>
+<td><a href="https://equinox.ansht.in">https://equinox.ansht.in</a></td>
+</tr>
+<tr>
+<td>Replay an outlier</td>
+<td><a href="https://equinox.ansht.in/index?symbol=SPACEX&amp;inject=spacex-bstocks-tokenized-stock:1.45">https://equinox.ansht.in/index?symbol=SPACEX&amp;inject=spacex-bstocks-tokenized-stock:1.45</a></td>
+</tr>
+<tr>
+<td>Offline sample replay (invented prices)</td>
+<td><a href="https://equinox.ansht.in/sample/">https://equinox.ansht.in/sample/</a></td>
+</tr>
+<tr>
+<td>Index API</td>
+<td><code>https://api.ansht.in/v1/index</code></td>
+</tr>
+<tr>
+<td>Source</td>
+<td><a href="https://github.com/Ansh-699/longtail-equinox-index">https://github.com/Ansh-699/longtail-equinox-index</a></td>
+</tr>
+</tbody>
+</table></div>
+<p>Data by <a href="https://www.coingecko.com/en/api">CoinGecko API</a>.</p>
+<h2 id="what-it-is">What it is</h2>
+<ul>
+<li><strong>The Equinox Index</strong> (<code>services/index</code>) reads every issuer token in each
+  company's baskets with one CoinGecko call, drops stale quotes and
+  outliers, and takes a volume-weighted median in which no issuer weighs
+  more than a cap. Its confidence is the largest distance between the index
+  and any issuer it used. Nothing caps it.</li>
+<li><strong>The v2 program</strong> (<code>programs/equinox-v2</code>, Pinocchio) holds one vault of
+  test USDC and one cross-margin account per trader on Solana devnet. The
+  book, margin checks, funding and liquidation run in the rollup.
+  Checkpoints commit the rollup's accounts back to Solana.</li>
+<li><strong>The keeper</strong> (<code>services/keeper-v2</code>) posts the index into the rollup's
+  price board, consumes fills, cranks funding, liquidates, runs checkpoints
+  and pays out withdrawals that wait for a checkpoint.</li>
+<li><strong>Two operator test bots</strong> (<code>scripts/v2/quote-bot.mjs</code>,
+  <code>scripts/v2/flow-bot.mjs</code>) give the devnet book liquidity. Every order and
+  fill they make is between operator test wallets.</li>
+<li><strong>The terminal</strong> (<code>features/v2</code>, served at <code>/v2</code>) is where a trader gets
+  test funds, opens an account, deposits, trades and withdraws.</li>
+</ul>
+<h2 id="system-overview">System overview</h2>
+<figure><img src="/docs/system-overview.svg" width="1363" height="1016" style="--w:1363px" alt="Diagram: System overview. Its Mermaid source is in docs/v2/README.md." loading="lazy"><figcaption><a href="/docs/system-overview.svg">Open the diagram</a></figcaption></figure>
+<p>The browser never calls CoinGecko. The index service on the VM is the only
+caller, and the dashboard Worker and the terminal read the index from it
+through <code>api.ansht.in</code>.</p>
+<h2 id="end-to-end">End to end</h2>
+<h3 id="a-traders-journey">A trader's journey</h3>
+<figure><img src="/docs/a-trader-s-journey.svg" width="1194" height="683" style="--w:1194px" alt="Diagram: A trader s journey. Its Mermaid source is in docs/v2/README.md." loading="lazy"><figcaption><a href="/docs/a-trader-s-journey.svg">Open the diagram</a></figcaption></figure>
+<ul>
+<li><strong>Test funds.</strong> The faucet mints 1,000 test USDC once a day per wallet
+  and sends a little devnet SOL to a wallet that has almost none.</li>
+<li><strong>One account margins all four markets.</strong> Opening it and depositing are
+  Solana transactions signed by the wallet.</li>
+<li><strong>Orders</strong> are market, limit or post-only, from 0.01 share. The ticket
+  shows the projected fill, average price and unfilled amount before the
+  wallet signs. <code>PlaceOrder</code> matches up to 8 fills. The taker settles at
+  once, and makers settle when <code>ConsumeEvents</code> applies their fills.</li>
+<li><strong>One-click trading</strong> is a session account on Solana. Its key can place
+  and cancel orders for one owner until it expires. It can never withdraw.</li>
+<li><strong>Withdrawals</strong> are requested in the rollup and paid on Solana by
+  <code>PayWithdrawal</code>, capped by the last complete checkpoint plus deposits
+  since. Inside that cap the payment lands in seconds. Anything above it,
+  such as profit made since, is paid after the next checkpoint.</li>
+</ul>
+<h3 id="from-coingecko-to-solana">From CoinGecko to Solana</h3>
+<figure><img src="/docs/from-coingecko-to-solana.svg" width="1246" height="859" style="--w:1246px" alt="Diagram: From coingecko to solana. Its Mermaid source is in docs/v2/README.md." loading="lazy"><figcaption><a href="/docs/from-coingecko-to-solana.svg">Open the diagram</a></figcaption></figure>
+<p>The keeper uses only <code>price</code>, <code>confidence</code>, <code>asOf</code> and <code>degraded</code> from the
+index. It posts the confidence as the index quotes it or not at all. A jump
+larger than the program's move cap is followed in capped steps.</p>
+<h2 id="on-chain">On chain</h2>
+<h3 id="program-and-fixed-accounts-devnet">Program and fixed accounts (devnet)</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>equinox-v2 program</td>
+<td><code>CyMyBKkjLAxMQ83keByHf1K8WFWf8DvR2qLmFKCjuyNZ</code></td>
+</tr>
+<tr>
+<td>Price board (in the rollup)</td>
+<td><code>86Rz6xuTKUbTxrtQ4uXgQdkbkSRPSpYSe3NZhXsBbFNM</code></td>
+</tr>
+<tr>
+<td>Checkpoint account, the rollup's fee payer</td>
+<td><code>33NLiHTTPVTvQcBqJNzM4MKDtzZ6fNUNFauiybkBxigS</code></td>
+</tr>
+<tr>
+<td>Rollup</td>
+<td>MagicBlock <code>devnet-as</code> (Singapore), <code>https://devnet-as.magicblock.app</code></td>
+</tr>
+<tr>
+<td>Rollup validator</td>
+<td><code>MAS1Dt9qreoRMQ14YQuhg8UTZMMzDdKhmkZMECCzk57</code></td>
+</tr>
+<tr>
+<td>Quote bot wallet (operator test wallet)</td>
+<td><code>4isF48uERx2oFFYpkC7dKfzpMzSNgJ5aTmyDXtrmTf4b</code></td>
+</tr>
+<tr>
+<td>Board slots</td>
+<td>OpenAI 0, Anthropic 1, SpaceX 2, Tesla 3</td>
+</tr>
+</tbody>
+</table></div>
+<p>The program is Pinocchio, <code>no_std</code>, with no allocator. Its id comes from
+<code>build.rs</code>: <code>EQUINOX_V2_PROGRAM_ID</code> if set, else the devnet id above.</p>
+<h3 id="accounts">Accounts</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Account</th>
+<th>Seeds</th>
+<th>Size</th>
+<th>Where</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Exchange</code></td>
+<td><code>"exchange"</code></td>
+<td>424</td>
+<td>Solana only, read in the rollup</td>
+</tr>
+<tr>
+<td>vault (SPL token account)</td>
+<td><code>"vault"</code></td>
+<td>165</td>
+<td>Solana, authority <code>"vault-authority"</code></td>
+</tr>
+<tr>
+<td><code>Receipt</code></td>
+<td><code>"receipt", owner</code></td>
+<td>96</td>
+<td>Solana only, never delegated</td>
+</tr>
+<tr>
+<td><code>UserAccount</code></td>
+<td><code>"user", owner</code></td>
+<td>640</td>
+<td>delegated</td>
+</tr>
+<tr>
+<td><code>WithdrawTicket</code></td>
+<td><code>"ticket", owner</code></td>
+<td>80</td>
+<td>delegated, committed on every request</td>
+</tr>
+<tr>
+<td><code>Checkpoint</code></td>
+<td><code>"checkpoint"</code></td>
+<td>80</td>
+<td>delegated, also the fee payer for commits</td>
+</tr>
+<tr>
+<td><code>PriceBoard</code></td>
+<td><code>"prices"</code></td>
+<td>3,600</td>
+<td>delegated, 64 slots of 56 bytes</td>
+</tr>
+<tr>
+<td><code>Market</code></td>
+<td><code>"market", index u16 LE</code></td>
+<td>256</td>
+<td>delegated, sponsors its book accounts</td>
+</tr>
+<tr>
+<td>book page</td>
+<td><code>"book", market, side u8, page u8</code></td>
+<td>10,184</td>
+<td>rollup only (ephemeral)</td>
+</tr>
+<tr>
+<td>fill ring</td>
+<td><code>"fills", market</code></td>
+<td>9,920</td>
+<td>rollup only (ephemeral)</td>
+</tr>
+<tr>
+<td><code>LpConfig</code></td>
+<td><code>"lp-config"</code></td>
+<td>576</td>
+<td>Solana only, read in the rollup</td>
+</tr>
+<tr>
+<td><code>TradingSession</code></td>
+<td><code>"session", owner, key</code></td>
+<td>104</td>
+<td>Solana only, read in the rollup</td>
+</tr>
+<tr>
+<td>insurance and LP vault</td>
+<td><code>UserAccount</code> of the PDA <code>"insurance"</code> or <code>"lp-vault"</code></td>
+<td>640</td>
+<td>delegated like any user</td>
+</tr>
+</tbody>
+</table></div>
+<p>A market is one delegated account plus nine ephemeral ones: 8 book pages
+and a fill ring. No balance is stored in the ephemeral accounts, so a
+rollup reset can lose resting orders but never balances.</p>
+<h3 id="instructions">Instructions</h3>
+<div class="table"><table>
+<thead>
+<tr>
+<th>#</th>
+<th>Instruction</th>
+<th>Runs on</th>
+<th>Signed by</th>
+<th>What it does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td><code>InitExchange</code></td>
+<td>Solana</td>
+<td>admin</td>
+<td>Creates the exchange and the vault, sets fees and the rollup validator</td>
+</tr>
+<tr>
+<td>1</td>
+<td><code>SetRoles</code></td>
+<td>Solana</td>
+<td>admin</td>
+<td>Sets admin, guardian, two reporters, keeper and fees</td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>SetPause</code></td>
+<td>Solana</td>
+<td>admin or guardian</td>
+<td>Pauses deposits, trading or withdrawals</td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>InitSingletons</code></td>
+<td>Solana</td>
+<td>admin</td>
+<td>Creates the checkpoint and the price board</td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>OpenAccount</code></td>
+<td>Solana</td>
+<td>owner</td>
+<td>Creates the receipt, the account and the withdrawal ticket</td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>Deposit</code></td>
+<td>Solana</td>
+<td>owner</td>
+<td>Moves test USDC into the vault</td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>ListMarket</code></td>
+<td>Solana</td>
+<td>admin</td>
+<td>Lists a market: tick, lot, margins, leverage, open interest cap</td>
+</tr>
+<tr>
+<td>7</td>
+<td><code>SetMarket</code></td>
+<td>rollup</td>
+<td>admin</td>
+<td>Changes a market's mode and risk limits</td>
+</tr>
+<tr>
+<td>8</td>
+<td><code>CreateBook</code></td>
+<td>rollup</td>
+<td>payer</td>
+<td>Creates a book page or the fill ring</td>
+</tr>
+<tr>
+<td>9</td>
+<td><code>ReinitBook</code></td>
+<td>rollup</td>
+<td>keeper</td>
+<td>Moves a book to a new epoch, voiding older orders</td>
+</tr>
+<tr>
+<td>10</td>
+<td><code>PostPrice</code></td>
+<td>rollup</td>
+<td>reporter</td>
+<td>Writes an index price to the board after the checks below</td>
+</tr>
+<tr>
+<td>11</td>
+<td><code>PlaceOrder</code></td>
+<td>rollup</td>
+<td>owner or its session key</td>
+<td>Limit, IOC or post-only, up to 8 fills</td>
+</tr>
+<tr>
+<td>12</td>
+<td><code>CancelOrder</code></td>
+<td>rollup</td>
+<td>owner or its session key</td>
+<td>Cancels a resting order</td>
+</tr>
+<tr>
+<td>13</td>
+<td><code>ConsumeEvents</code></td>
+<td>rollup</td>
+<td>anyone</td>
+<td>Applies maker fills from the ring</td>
+</tr>
+<tr>
+<td>14</td>
+<td><code>BeginCheckpoint</code></td>
+<td>rollup</td>
+<td>keeper</td>
+<td>Locks the books for a checkpoint</td>
+</tr>
+<tr>
+<td>15</td>
+<td><code>CheckpointUser</code></td>
+<td>rollup</td>
+<td>anyone</td>
+<td>Writes one account's withdrawable limit and commits it</td>
+</tr>
+<tr>
+<td>16</td>
+<td><code>FinishCheckpoint</code></td>
+<td>rollup</td>
+<td>keeper</td>
+<td>Commits the board, the markets and the checkpoint last</td>
+</tr>
+<tr>
+<td>17</td>
+<td><code>RequestWithdrawal</code></td>
+<td>rollup</td>
+<td>owner</td>
+<td>Debits collateral, commits the ticket with a payout action</td>
+</tr>
+<tr>
+<td>18</td>
+<td><code>PayWithdrawal</code></td>
+<td>Solana</td>
+<td>anyone</td>
+<td>Pays the owner's token account, capped</td>
+</tr>
+<tr>
+<td>19</td>
+<td><code>UpdateFunding</code></td>
+<td>rollup</td>
+<td>anyone</td>
+<td>Funding crank</td>
+</tr>
+<tr>
+<td>20</td>
+<td><code>OpenFund</code></td>
+<td>Solana</td>
+<td>admin</td>
+<td>Opens the insurance or the LP vault account</td>
+</tr>
+<tr>
+<td>21</td>
+<td><code>Liquidate</code></td>
+<td>rollup</td>
+<td>anyone (liquidator)</td>
+<td>Partial liquidation below maintenance margin</td>
+</tr>
+<tr>
+<td>22</td>
+<td><code>SetLpConfig</code></td>
+<td>Solana</td>
+<td>admin</td>
+<td>Sets the LP strategy key and limits</td>
+</tr>
+<tr>
+<td>23</td>
+<td><code>LpDeposit</code></td>
+<td>rollup</td>
+<td>owner</td>
+<td>Deposits into the LP vault</td>
+</tr>
+<tr>
+<td>24</td>
+<td><code>LpRequestRedeem</code></td>
+<td>rollup</td>
+<td>owner</td>
+<td>Asks to redeem LP shares</td>
+</tr>
+<tr>
+<td>25</td>
+<td><code>LpRedeem</code></td>
+<td>rollup</td>
+<td>owner</td>
+<td>Redeems LP shares after the delay</td>
+</tr>
+<tr>
+<td>26</td>
+<td><code>OpenSession</code></td>
+<td>Solana</td>
+<td>owner</td>
+<td>Creates a session key, at most 7 days, place and cancel only</td>
+</tr>
+<tr>
+<td>27</td>
+<td><code>CloseSession</code></td>
+<td>Solana</td>
+<td>owner</td>
+<td>Ends a session</td>
+</tr>
+<tr>
+<td>28</td>
+<td><code>ReleaseAccount</code></td>
+<td>rollup</td>
+<td>owner</td>
+<td>Commits and undelegates an account</td>
+</tr>
+<tr>
+<td>29</td>
+<td><code>CloseAccount</code></td>
+<td>Solana</td>
+<td>owner</td>
+<td>Closes the account and pays back what it holds</td>
+</tr>
+<tr>
+<td>30</td>
+<td><code>CloseBooks</code></td>
+<td>rollup</td>
+<td>admin</td>
+<td>Closes a market's pages and ring</td>
+</tr>
+<tr>
+<td>31</td>
+<td><code>CloseMarket</code></td>
+<td>Solana</td>
+<td>admin</td>
+<td>Closes a market</td>
+</tr>
+</tbody>
+</table></div>
+<p>The first data byte is the instruction number. Accounts, data layouts and
+compute units are in
+<a href="https://github.com/Ansh-699/longtail-equinox-index/blob/main/programs/equinox-v2/README.md"><code>programs/equinox-v2/README.md</code></a>.</p>
+<h3 id="the-checks-on-every-price">The checks on every price</h3>
+<ul>
+<li><strong>Confidence.</strong> <code>PostPrice</code> refuses a confidence above 1% of the price
+  (<code>src/oracle.rs</code>, <code>MAX_CONFIDENCE_DIVISOR</code>).</li>
+<li><strong>Move cap.</strong> A post may move the price at most 0.5% plus 0.1% for every
+  second since the previous post, and never more than 10%.</li>
+<li><strong>Publish time.</strong> A post must be newer than the previous one and at most
+  2 s ahead of the clock.</li>
+<li><strong>Staleness.</strong> A price more than 10 s old is stale (<code>src/risk.rs</code>,
+  <code>MAX_PRICE_AGE</code>).</li>
+<li><strong>Leverage.</strong> Allowed leverage falls as confidence widens: 10x at zero,
+  1x at 1%. A single-source market carries a 0.5% policy haircut, so its
+  most is 5x.</li>
+</ul>
+<h3 id="a-markets-price-slot">A market's price slot</h3>
+<figure><img src="/docs/a-market-s-price-slot.svg" width="1012" height="251" style="--w:1012px" alt="Diagram: A market s price slot. Its Mermaid source is in docs/v2/README.md." loading="lazy"><figcaption><a href="/docs/a-market-s-price-slot.svg">Open the diagram</a></figcaption></figure>
+<p>The keeper posts a stale slot again only at 0.8% or less, so a market at the
+limit does not flap. OpenAI is closed to new positions this way while its
+five pre-IPO wrappers disagree by more than 1%.</p>
+<h3 id="a-withdrawal">A withdrawal</h3>
+<figure><img src="/docs/a-withdrawal.svg" width="368" height="602" style="--w:368px" alt="Diagram: A withdrawal. Its Mermaid source is in docs/v2/README.md." loading="lazy"><figcaption><a href="/docs/a-withdrawal.svg">Open the diagram</a></figcaption></figure>
+<p>The cap is the last complete checkpoint's limit plus deposits since, less
+what was already paid. Anyone may send <code>PayWithdrawal</code> again, and it pays
+only the owner's token account. Checkpoints asked for by a withdrawal are at
+least 5 minutes apart and limited per day; otherwise they run within 12
+hours.</p>
+<h2 id="coingecko-usage">CoinGecko usage</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Endpoint</th>
+<th>When</th>
+<th>What it decides</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>/simple/price</code> with <code>vs_currencies=usd</code>, <code>include_24hr_vol=true</code>, <code>include_last_updated_at=true</code></td>
+<td>every poll: 60 s without a key, 300 s on a demo key, 30 s on a paid key</td>
+<td><code>usd</code> is each issuer's price. <code>usd_24h_vol</code> weights the median. <code>last_updated_at</code> drops stale quotes and gives the index its age (<code>asOf</code>).</td>
+</tr>
+<tr>
+<td><code>/search</code> and the <code>tokenized-pre-ipo-stocks</code> category</td>
+<td>once, by hand</td>
+<td>found the 25 ids in <a href="https://github.com/Ansh-699/longtail-equinox-index/blob/main/services/index/baskets.json"><code>services/index/baskets.json</code></a></td>
+</tr>
+</tbody>
+</table></div>
+<ul>
+<li><strong>One call covers everything.</strong> One batched <code>/simple/price</code> call per poll
+  reads every token in every basket: 25 ids.</li>
+<li><strong>Baskets.</strong> SpaceX uses 6 listed-stock tokens (4 needed). Tesla uses 6
+  (4 needed). OpenAI uses 5 pre-IPO wrappers (3 needed). Anthropic uses 1
+  PreStocks claim now and ramps to 5 listed-stock tokens over the 30 days
+  before its lockup ends, about 27 May 2027. The other 2 ids are SpaceX
+  pre-IPO wrappers that the dashboard shows beside the index.</li>
+<li><strong>Filters.</strong> A basket accepts quotes up to 900 s old, or 3,600 s for
+  pre-IPO wrappers. An issuer more than 3 scaled median absolute deviations
+  and more than 1% from the median is rejected. Below quorum the index is
+  degraded and the keeper stops posting it.</li>
+<li><strong>Plans and the key.</strong> No key uses the public API (about 5 calls a minute
+  per IP). <code>COINGECKO_API_KEY</code> alone is a demo key, sent as the
+  <code>x-cg-demo-api-key</code> header. <code>COINGECKO_PLAN=pro</code> sends it as
+  <code>x-cg-pro-api-key</code> to the pro base. The key stays on the server, travels
+  only in its header and is never logged. The demo default of 300 s is
+  8,640 calls in 30 days against a quota of 10,000.</li>
+<li><strong>Errors.</strong> 429 and 5xx answers are retried with exponential backoff,
+  honouring <code>Retry-After</code>. On failure the last prices are kept, they age,
+  and the index turns degraded when they pass the basket's maximum age.</li>
+<li><strong>Cache terms.</strong> The index service keeps quotes and history in memory for
+  24 hours at most. The dashboard Worker rejects a snapshot from the
+  reporter that is more than three minutes old and drops history at the
+  24-hour boundary. On devnet the keeper also posts the index to the
+  rollup's price board, and each checkpoint commits the board to Solana,
+  where the transaction stays. Mainnet use would need an independent
+  settlement source or an agreement covering storage and redistribution of
+  the index.</li>
+<li><strong>Attribution.</strong> The dashboard's footer reads "Data by CoinGecko API",
+  linked to coingecko.com, and each card that lists quotes carries a
+  "Powered by CoinGecko" link. The terminal reads "Data by CoinGecko API" on
+  its price line. Every API response carries both strings in
+  <code>attribution</code>.</li>
+</ul>
+<h2 id="off-chain-services">Off-chain services</h2>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Service</th>
+<th>What it does</th>
+<th>Where it runs</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Index service (<code>services/index/src/server.ts</code>)</td>
+<td>Polls CoinGecko, computes the four indexes, serves the API, reads the board every 2 s</td>
+<td>VM unit <code>equinox-index</code>, behind Caddy at <code>api.ansht.in</code> (<code>/v1/index*</code>, <code>/index</code>)</td>
+<td><code>GET /healthz</code>: 200 while CoinGecko answered within three polls, else 503</td>
+</tr>
+<tr>
+<td>Dashboard Worker (<code>services/index/src/edge.ts</code>)</td>
+<td>Serves the dashboard, the sample replay and these docs at <code>/docs</code>. Recomputes exclusions and replays with the same index code and reads the board itself</td>
+<td>Cloudflare Worker <code>longtail-equinox</code> at <code>equinox.ansht.in</code></td>
+<td><code>GET /v1/index</code></td>
+</tr>
+<tr>
+<td>keeper-v2 (<code>services/keeper-v2</code>)</td>
+<td>Prices, fills, funding, liquidations, checkpoints with a daily budget, payouts every 15 s</td>
+<td>VM unit <code>equinox-keeper-v2</code></td>
+<td><code>GET /status</code> and <code>GET /status/public</code> on its status port, local to the VM; 503 when unhealthy</td>
+</tr>
+<tr>
+<td>Quote bot (<code>scripts/v2/quote-bot.mjs</code>)</td>
+<td>One post-only bid and one post-only ask per market around the index: 150 test USDC a side, 40 bps, re-quoted every 5 s when the index moved</td>
+<td>VM unit <code>equinox-quote-bot-v2</code>, markets Anthropic, SpaceX, Tesla</td>
+<td>its log</td>
+</tr>
+<tr>
+<td>Flow bot (<code>scripts/v2/flow-bot.mjs</code>)</td>
+<td>A post-only ladder outside the quote bot's spread from one operator test wallet, and small IOC orders from three others every 1 to 3 s</td>
+<td>VM unit <code>equinox-flow-bot-v2</code></td>
+<td>its log</td>
+</tr>
+<tr>
+<td>Health check (<code>scripts/health-check.mjs</code>)</td>
+<td>Every minute: keeper down or unhealthy, payer runway under 3 days, a payer falling faster than the keeper's budget explains, an old checkpoint while users are due</td>
+<td>VM timer <code>equinox-health.timer</code></td>
+<td>alerts to a webhook, or prints</td>
+</tr>
+<tr>
+<td>Market API (<code>workers/</code>)</td>
+<td>The v2 faucet, <code>POST /v1/faucet</code></td>
+<td>Cloudflare Worker <code>stockstream-market-api</code></td>
+<td></td>
+</tr>
+<tr>
+<td>Site (<code>app/</code>, <code>features/v2</code>)</td>
+<td>The home page and the <code>/v2</code> terminal</td>
+<td>Cloudflare Worker <code>equinox</code> at <code>equinox.ansht.workers.dev</code></td>
+<td></td>
+</tr>
+</tbody>
+</table></div>
+<p>The keeper's public status is meant to be served as
+<code>https://api.ansht.in/v2/status</code>. On 14 Dec 2026 that route answered 404.</p>
+<h2 id="guards-and-failure-modes">Guards and failure modes</h2>
+<figure><img src="/docs/guards-and-failure-modes.svg" width="968" height="1707" style="--w:968px" alt="Diagram: Guards and failure modes. Its Mermaid source is in docs/v2/README.md." loading="lazy"><figcaption><a href="/docs/guards-and-failure-modes.svg">Open the diagram</a></figcaption></figure>
+<div class="table"><table>
+<thead>
+<tr>
+<th>When</th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CoinGecko fails</td>
+<td>The last prices are kept and age. Past the basket's maximum age the index is degraded and the keeper stops posting.</td>
+</tr>
+<tr>
+<td>The index service is down</td>
+<td>The keeper gets no quote and posts nothing, so after 10 s each market is stale. The dashboard Worker answers that the reporter is unavailable once its snapshot is three minutes old.</td>
+</tr>
+<tr>
+<td>The keeper is down</td>
+<td>No price posts, so the markets go stale after 10 s. The process exits after 60 s without a successful tick and systemd starts a fresh one. The health check reports a keeper that is down.</td>
+</tr>
+<tr>
+<td>The board cannot be read</td>
+<td>The API's <code>board</code> is null after 10 s without a successful read.</td>
+</tr>
+<tr>
+<td>The rollup resets</td>
+<td>Balances come back from the last complete checkpoint and later commits. Requested withdrawals are on the committed ticket. <code>ReinitBook</code> moves each book to a new epoch, which voids older resting orders.</td>
+</tr>
+<tr>
+<td>The fee payer runs low</td>
+<td>The keeper answers 503 and defers new checkpoints. Nothing refills the payer automatically, because <code>RequestWithdrawal</code> charges it directly and a refill would feed a drain. The fix needs a program upgrade.</td>
+</tr>
+<tr>
+<td>A checkpoint would exceed the daily budget</td>
+<td>An early checkpoint waits. The withdrawal is paid after the next cadence checkpoint, and the status shows <code>budgetBlocked</code>.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="deployment">Deployment</h2>
+<h3 id="topology">Topology</h3>
+<figure><img src="/docs/topology.svg" width="1591" height="642" style="--w:1591px" alt="Diagram: Topology. Its Mermaid source is in docs/v2/README.md." loading="lazy"><figcaption><a href="/docs/topology.svg">Open the diagram</a></figcaption></figure>
+<p><code>equinox.ansht.in/v2</code> redirects to the terminal at
+<code>equinox.ansht.workers.dev/v2</code>.</p>
+<h3 id="configuration">Configuration</h3>
+<p>Variable names and what they are for. Values are never tracked.</p>
+<ul>
+<li><strong>Web app</strong>: <a href="https://github.com/Ansh-699/longtail-equinox-index/blob/main/.env.example"><code>.env.example</code></a> at the root holds the
+  public defaults and the empty names. <code>NEXT_PUBLIC_PRIVY_APP_ID</code> enables
+  sign-in through Privy; a browser wallet works without it.
+  <code>NEXT_PUBLIC_EQUINOX_INDEX_URL</code> is the index API the terminal reads.</li>
+<li><strong>Terminal, build time</strong>: <code>NEXT_PUBLIC_EQV2_WRITES</code> (orders and
+  withdrawals on in production), <code>NEXT_PUBLIC_EQV2_FAUCET</code> (shows "Get test
+  funds"), <code>NEXT_PUBLIC_EQV2_L1_RPC</code>, <code>NEXT_PUBLIC_EQV2_ER_RPC</code>,
+  <code>NEXT_PUBLIC_EQV2_VALIDATOR</code>. They are documented where they are read, in
+  <a href="https://github.com/Ansh-699/longtail-equinox-index/blob/main/features/v2/config.ts"><code>features/v2/config.ts</code></a>, and default to
+  devnet.</li>
+<li><strong>Index service</strong>: <a href="https://github.com/Ansh-699/longtail-equinox-index/blob/main/services/index/.env.example"><code>services/index/.env.example</code></a>.
+  <code>COINGECKO_API_KEY</code> and <code>COINGECKO_PLAN</code> pick the plan, <code>INDEX_POLL_S</code>
+  the poll period, <code>HOST</code> and <code>PORT</code> the listener, <code>INDEX_CORS_ORIGINS</code> the
+  browser origins allowed, <code>INDEX_HISTORY</code> the most points kept per company.
+  Every one is optional.</li>
+<li><strong>Keeper</strong>: <code>ER_RPC_URL</code> (rollup RPC), <code>VALIDATOR</code> (rollup validator),
+  <code>L1_RPC_URL</code> (Solana RPC for payouts), <code>KEEPER_KEYPAIR</code> (the keeper and
+  reporter key), <code>INDEX_URL</code> (the index API), <code>MARKETS_JSON</code> (the markets it
+  posts), <code>TICK_MS</code>, <code>FUNDING_INTERVAL_SECONDS</code>,
+  <code>CHECKPOINT_CADENCE_SECONDS</code>, <code>CHECKPOINT_NOTIONAL_AT_RISK</code>,
+  <code>CHECKPOINT_MIN_GAP_SECONDS</code>, <code>CHECKPOINT_DAILY_BUDGET_LAMPORTS</code>,
+  <code>STATE_DIR</code> (the spend ledger) and <code>STATUS_PORT</code>.</li>
+<li><strong>Bots</strong>: command-line flags. The quote bot takes <code>--keypair</code>,
+  <code>--markets</code>, <code>--spread-bps</code>, <code>--notional</code> and <code>--interval</code>. The flow bot
+  takes <code>--maker</code>, <code>--takers</code>, <code>--levels</code>, <code>--notional</code>, <code>--every</code> and
+  <code>--max-lots</code>. Both send nothing without <code>--send</code>.</li>
+<li><strong>Health check</strong>: <code>KEEPER_V2_STATUS_URL</code>, <code>MIN_PAYER_RUNWAY_DAYS</code>,
+  <code>MAX_CHECKPOINT_AGE_S</code>, <code>ALERT_WEBHOOK</code>, <code>ALERT_REPEAT_S</code>, <code>V1_CHECKS</code>.</li>
+</ul>
+<h2 id="run-it-locally">Run it locally</h2>
+<p>Requires Node <strong>24.10+</strong> and npm <strong>11.19+</strong>.</p>
+<pre><code class="language-bash">npm install
+npm run dev
+</code></pre>
+<p><code>npm run dev</code> serves <a href="http://localhost:3000">http://localhost:3000</a>, and the terminal is at <code>/v2</code>.
+Local development talks to the devnet deployment. It starts no validator
+and no rollup.</p>
+<p>The index service has no dependencies to install:</p>
+<pre><code class="language-bash">cd services/index
+node src/server.ts
+npm run demo
+</code></pre>
+<p><code>node src/server.ts</code> serves <a href="http://127.0.0.1:8787">http://127.0.0.1:8787</a> and uses CoinGecko
+without a key. <code>npm run demo</code> runs an offline replay with invented quotes.</p>
+<h2 id="tests-and-ci">Tests and CI</h2>
+<pre><code class="language-bash">npm run dev
+npm run lint
+npm test
+npm run check:secrets
+</code></pre>
+<div class="table"><table>
+<thead>
+<tr>
+<th>Check</th>
+<th>Command</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Index service tests</td>
+<td><code>cd services/index &amp;&amp; node --test "test/*.test.ts"</code></td>
+</tr>
+<tr>
+<td>Keeper tests</td>
+<td><code>npx vitest run services/keeper-v2</code></td>
+</tr>
+<tr>
+<td>v2 program tests (needs <code>target/deploy/equinox_v2.so</code>, built by <code>npm run build:equinox-v2</code>)</td>
+<td><code>cargo test -p equinox-v2 --features runtime-tests</code></td>
+</tr>
+<tr>
+<td>Live check of <code>/v2</code>: new wallet, faucet to paid withdrawal</td>
+<td><code>SITE=https://equinox.ansht.workers.dev/v2 node scripts/e2e/v2.mts</code></td>
+</tr>
+<tr>
+<td>Offline index replay in Chrome</td>
+<td><code>node scripts/e2e/index.mts</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>The live check of <code>/v2</code> writes a new wallet key on the machine that runs
+it, draws test funds from the operator's faucet and sends devnet
+transactions.</p>
+<p>CI is the <code>runtime-v2</code> job of
+<code>.github/workflows/equinox-runtime.yml</code>. On a push that touches the v2
+program, its client, the terminal, the index or the keeper, it runs the
+index tests, the program's host tests, builds the program, runs the
+runtime tests against the built <code>.so</code>, runs the client, keeper and terminal
+tests with vitest, and checks the offline index replay in Chrome.</p>
+<h2 id="limits">Limits</h2>
+<ul>
+<li><strong>Devnet only, test tokens only.</strong> Test USDC has no value.</li>
+<li><strong>Liquidity is operator test bots.</strong> All open interest belongs to
+  operator test wallets. The LP vault takes no public deposits until the
+  program enforces post-only for its strategy key, because that key can
+  also take.</li>
+<li><strong>No liquidation has happened on devnet yet.</strong> The rule is in the program
+  and its tests: below maintenance margin anyone may close half of the
+  position for a fee of up to 1% of what is closed.</li>
+<li><strong>A payout after a checkpoint has not paid anyone on devnet.</strong> It is
+  covered by tests and a dry run. Every devnet withdrawal so far was inside
+  the cap and paid in seconds.</li>
+<li><strong>OpenAI is closed to new positions while its issuers disagree by more
+  than 1%.</strong> Its five pre-IPO wrappers are different legal claims.</li>
+<li><strong>A stale price freezes its holders.</strong> An account holding a position in a
+  stale market cannot withdraw, open positions or be liquidated until a
+  fresh price is posted.</li>
+<li><strong>The fee payer is topped up by hand</strong>, and many small withdrawal requests
+  can drain it. The fix needs a program upgrade.</li>
+<li><strong>A rollup reset is reconciled by hand</strong> if it drops a checkpoint after
+  some account records landed.</li>
+<li><strong>Settlement prices come from the index.</strong> Mainnet use would need an
+  independent settlement source or an agreement covering storage and
+  redistribution of the index.</li>
+</ul>
+<h2 id="deeper-docs">Deeper docs</h2>
+<ul>
+<li><a href="https://github.com/Ansh-699/longtail-equinox-index/blob/main/README.md"><code>README.md</code></a>: what a trader can do, the deployed state
+  and the measured times.</li>
+<li><a href="https://github.com/Ansh-699/longtail-equinox-index/blob/main/services/index/README.md"><code>services/index/README.md</code></a>: the index
+  maths, the HTTP routes, the offline replay and the dashboard Worker.</li>
+<li><a href="https://github.com/Ansh-699/longtail-equinox-index/blob/main/programs/equinox-v2/README.md"><code>programs/equinox-v2/README.md</code></a>:
+  modes, account layouts, every instruction, flows, invariants and compute
+  units.</li>
+<li><a href="https://github.com/Ansh-699/longtail-equinox-index/blob/main/docs/v2/architecture.md"><code>docs/v2/architecture.md</code></a>: the design, what a rollup
+  reset does, and the trust and audit boundaries.</li>
+<li><a href="https://github.com/Ansh-699/longtail-equinox-index/blob/main/docs/v2/cost.md"><code>docs/v2/cost.md</code></a>: what commits and checkpoints cost, as
+  measured.</li>
+<li><code>docs/v2/runbook.md</code>, <code>services/keeper-v2/README.md</code> and
+  <code>deploy/vm/README.md</code>: the operator's runbook, the keeper's own notes and
+  the VM unit files. They are kept in the working repository and are not in
+  the public copy.</li>
+</ul>
+  </article>
+</main>
+<div class="wrap">
+  <footer class="row">
+    <span>Built from <a href="https://github.com/Ansh-699/longtail-equinox-index/blob/main/docs/v2/README.md">docs/v2/README.md</a> by docs/v2/build-docs.py.</span>
+    <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Data by CoinGecko API ↗</a>
+  </footer>
+</div>
+</body>
+</html>

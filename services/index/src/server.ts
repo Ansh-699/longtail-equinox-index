@@ -88,7 +88,9 @@ const assetTypes = new Map([
 ]);
 
 export function dashboardAsset(path: string) {
-  return assetTypes.get(path.slice(1));
+  const name = path.slice(1);
+  // The docs page's diagrams, built by docs/v2/build-docs.py.
+  return assetTypes.get(name) ?? (/^docs\/[a-z0-9-]+\.svg$/.test(name) ? "image/svg+xml" : undefined);
 }
 
 export function handler(state: State, options: { corsOrigins: string[]; dashboard: string }, clock = nowS) {

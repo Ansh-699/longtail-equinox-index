@@ -91,8 +91,9 @@ export default {
     if (path === "/favicon.ico") return new Response(null, {status: 204});
     if (path === "/v2" || path === "/v2/") return Response.redirect("https://equinox.ansht.workers.dev/v2", 302);
     if (path === "/sample") return Response.redirect(new URL("/sample/" + url.search, url), 302);
-    if (["/", "/index", "/index.html", "/sample/"].includes(path)) {
-      const asset = await env.ASSETS.fetch(new URL("/index.html", url));
+    const page = ["/", "/index", "/index.html", "/sample/"].includes(path) ? "/index.html" : path === "/docs" || path === "/docs/" ? "/docs.html" : null;
+    if (page) {
+      const asset = await env.ASSETS.fetch(new URL(page, url));
       return new Response(asset.body, {status: asset.status, headers: {
         ...headers, "content-type": "text/html; charset=utf-8", "referrer-policy": "no-referrer",
         "content-security-policy": "default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"

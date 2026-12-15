@@ -80,3 +80,18 @@ test("live and sample dashboards resolve the same public assets only", async () 
     assert.equal(unknown.status, 404);
   }
 });
+
+test("the docs page and its diagrams are served, nothing else under /docs", async () => {
+  const env = { ASSETS: { fetch: async (input: RequestInfo | URL) => new Response(String(input)) } };
+  for (const path of ["/docs", "/docs/"]) {
+    const page = await edge.fetch(new Request(url(path)), env);
+    assert.equal(await page.text(), url("/docs.html").href);
+    assert.match(page.headers.get("content-type") ?? "", /text\/html/);
+    assert.match(page.headers.get("content-security-policy") ?? "", /default-src 'none'/);
+  }
+  const svg = await edge.fetch(new Request(url("/docs/system-overview.svg")), env);
+  assert.equal(await svg.text(), url("/docs/system-overview.svg").href);
+  for (const path of ["/docs/../src/edge.ts", "/docs/x.js", "/docs.html"]) {
+    assert.equal((await edge.fetch(new Request(url(path)), env)).status, 404);
+  }
+});
